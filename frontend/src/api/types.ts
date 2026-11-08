@@ -1,0 +1,319 @@
+/**
+ * Data contract types for the v4 `tutorlink_db` description (generated 2026-10-29).
+ *
+ * Conventions
+ * - Field names stay snake_case, exactly as the database functions return them.
+ * - All bigint ids are `Id` (string). Postgres `numeric` is `Decimal` (number | string).
+ * - Timestamps are ISO strings. `time` values are "HH:MM:SS" (use hhmm() from ids.ts for display).
+ * - Row types are what the screen functions RETURN. Form state lives in the forms, not here.
+ *
+ * Column names of the table-returning functions, and the key names of the jsonb-returning
+ * functions (reference data, public profile, dashboard, edit form, enquiry thread), were checked
+ * against the complete v4 schema export (sections 1-12). A few rules are still UNCONFIRMED where
+ * the schema gives none at all (see disputeInteraction in services.ts).
+ */
+import type { Decimal, Id } from './ids'
+
+// ---------- enums (CHECK constraints) ----------
+export type Role = 'parent' | 'tutor' | 'admin'
+/** Roles a visitor may choose when signing up. `admin` can never be self-assigned. */
+export type SignupRole = Exclude<Role, 'admin'>
+export type AccountStatus = 'active' | 'suspended'
+export type ContactMethod = 'email' | 'phone'
+export type EducationLevel = 'Schooling' | 'Junior College'
+export type ProfileStatus = 'draft' | 'pending_review' | 'published' | 'rejected' | 'changes_requested'
+export type TeachingMode = 'home' | 'online' | 'tutor_home'
+export type FeeUnit = 'hourly' | 'per_session' | 'monthly'
+export type VerificationType = 'identity' | 'qualification'
+export type VerificationStatus = 'pending' | 'approved' | 'rejected'
+export type ModerationDecision = 'approved' | 'rejected' | 'changes_requested'
+export type EnquiryStatus = 'Pending' | 'Accepted' | 'Declined' | 'Cancelled' | 'Closed'
+export type ResponseType = 'Accepted' | 'Declined' | 'Message'
+export type CancellationStatus = 'Pending' | 'Confirmed' | 'Rejected'
+export type InteractionType = 'TRIAL_LESSON' | 'ONGOING_TUITION'
+export type TrialStatus = 'Not Scheduled' | 'Scheduled' | 'Completed' | 'Cancelled' | 'Not Held'
+export type OngoingStatus = 'Not Started' | 'Active' | 'Completed' | 'Stopped'
+export type InteractionStatus = TrialStatus | OngoingStatus
+export type DisputeStatus = 'None' | 'Disputed' | 'Resolved'
+export type ReviewVisibility = 'visible' | 'hidden'
+export type ReviewDecision = 'hide' | 'restore'
+
+export const TRIAL_STATUSES: readonly TrialStatus[] = ['Not Scheduled', 'Scheduled', 'Completed', 'Cancelled', 'Not Held']
+export const ONGOING_STATUSES: readonly OngoingStatus[] = ['Not Started', 'Active', 'Completed', 'Stopped']
+export const REVIEW_MAX_CHARS = 500
+export const RATING_MIN = 1
+export const RATING_MAX = 5
+/** search_tutors: tutor_home distance must be 0..10 km; the database default is 3. */
+export const MAX_DISTANCE_KM_LIMIT = 10
+export const DEFAULT_DISTANCE_KM = 3
+/** list_* functions clamp p_limit to 1..100 (default 20). */
+export const PAGE_SIZE_MAX = 100
+export const PAGE_SIZE_DEFAULT = 20
+
+// ---------- reference data: get_reference_data() ----------
+export interface Board { board_id: Id; board_name: string }
+export interface Grade { grade_id: Id; grade_name: string; education_level: EducationLevel; sort_order: number }
+export interface SubjectRef { subject_id: Id; subject_name: string; levels: EducationLevel[] }
+export interface Language { language_id: Id; language_name: string }
+export interface Locality { locality_id: Id; locality_name: string; city: string }
+export interface ReferenceData { boards: Board[]; grades: Grade[]; subjects: SubjectRef[]; languages: Language[]; localities: Locality[] }
+/** list_subjects_for_level(education_level) */
+export interface LevelSubject { subject_id: Id; subject_name: string }
+
+// ---------- discovery: search_tutors() and get_public_tutor_profile() ----------
+export interface SearchParams {
+  mode: TeachingMode
+  /** Required for `home` and `tutor_home`; ignored for `online`. */
+  locality_id?: Id | null
+  subject_id?: Id | null
+  board_id?: Id | null
+  grade_id?: Id | null
+  language_id?: Id | null
+  /** Only meaningful for `tutor_home`. 0..10, database default 3. */
+  max_distance_km?: number | null
+  /** search_tutors returns every match; paging is applied by the backend. */
+  limit?: number
+  offset?: number
+}
+
+/**
+ * PROPOSED backend contract change (NOT implemented by any backend yet; the database description does not return these
+ * from search_tutors). The tutor card and the client-side filters need them without one profile request per result.
+ * Every field is optional so a backend that has not implemented them still type-checks: the UI treats an absent field as
+ * "not provided" and never fills it in from anywhere else. Reuses the shapes get_public_tutor_profile already returns.
+ */
+export interface TutorSearchSummary {
+  /** Board + class run + subject NAMES, same shape as the profile's offerings. */
+  offerings?: OfferingRow[]
+  /** Active public fee options (all modes). */
+  fee_options?: PublicFeeOption[]
+  /** Localities served for home tuition. */
+  service_areas?: PublicServiceArea[]
+  /** Distinct weekdays (1 = Monday .. 7 = Sunday) with at least one active slot. */
+  available_days?: number[]
+  /**
+   * Latest verification status per document. The verified badge is shown only when BOTH are 'approved'.
+   * Never infer these from profile_status; when absent the badge stays hidden.
+   */
+  identity_status?: VerificationStatus | null
+  qualification_status?: VerificationStatus | null
+}
+
+export interface TutorSearchRow extends TutorSearchSummary {
+  tutor_id: Id
+  full_name: string
+  bio: string | null
+  qualifications_summary: string
+  experience_years: Decimal
+  photo_url: string | null
+  offers_home_tuition: boolean
+  offers_online_tuition: boolean
+  time_zone: string
+  review_count: number
+  avg_rating: Decimal | null
+  offers_tutor_home_tuition: boolean
+  /** Only present while the tutor offers tutor_home. */
+  home_locality_id: Id | null
+  home_locality_name: string | null
+  /** Set only for tutor_home searches (0 when in the same locality). */
+  distance_km: Decimal | null
+}
+
+export interface OfferingRow { board_id: Id; board_name: string; from_class: string; to_class: string; subjects: string[] }
+/** public_tutor_fee_options (the PDF lists only the first columns; others are not exposed to the UI). */
+export interface PublicFeeOption { fee_option_id: Id; tutor_id: Id; subject_id: Id; subject_name: string; teaching_mode: TeachingMode; amount_inr: Decimal; fee_unit: FeeUnit }
+export interface PublicServiceArea { locality_id: Id; locality_name: string; city: string }
+export interface PublicSlot { day_of_week: number; start_time: string; end_time: string }
+export interface PublicReview { review_id: Id; rating: number; review_text: string | null; created_at: string }
+
+/** get_public_tutor_profile(tutor_id): the search row plus the page sections. Published tutors only (TL404 otherwise). */
+export interface PublicTutorProfile extends Omit<TutorSearchRow, 'distance_km'> {
+  /** Language NAMES, not ids. */
+  languages: string[]
+  offerings: OfferingRow[]
+  fee_options: PublicFeeOption[]
+  /** Empty unless the tutor offers home tuition. */
+  service_areas: PublicServiceArea[]
+  availability: PublicSlot[]
+  /** Latest 10 visible reviews on confirmed, undisputed lessons. */
+  recent_reviews: PublicReview[]
+}
+
+// ---------- accounts and session (backend-owned) ----------
+export interface SessionUser {
+  /** For display and for choosing which UI to show. Never send it back as proof of identity. */
+  user_id: Id
+  full_name: string
+  role: Role
+  account_status: AccountStatus
+  parent_profile_id?: Id | null
+  tutor_id?: Id | null
+  /**
+   * PROPOSED (not in the database contract): the parent's saved contact preference, so the dashboard can show it.
+   * When absent the UI cannot know the stored value and says so; it never assumes "no preference".
+   */
+  preferred_contact_method?: ContactMethod | null
+}
+export interface SignUpInput { full_name: string; email: string; phone?: string; password: string; role: SignupRole }
+export interface LoginInput { email: string; password: string }
+
+// ---------- parent: list_parent_students() ----------
+export interface StudentRow {
+  student_id: Id
+  student_name: string | null
+  board_id: Id
+  board_name: string
+  grade_id: Id
+  grade_name: string
+  education_level: EducationLevel
+  required_subject_ids: Id[]
+  required_subjects: string[]
+}
+export interface StudentInput { student_name?: string | null; board_id: Id; grade_id: Id; required_subject_ids: Id[] }
+/** PROPOSED endpoint GET /me/reviews: reviews the signed-in parent wrote (hidden ones included, as in get_enquiry_thread). */
+export interface MyReviewRow { review_id: Id; tutor_id: Id; tutor_name: string; rating: number; review_text: string | null; moderation_status: ReviewVisibility; created_at: string }
+
+// ---------- enquiries: list_my_enquiries() and get_enquiry_thread() ----------
+export interface InboxRow {
+  enquiry_id: Id
+  my_role: 'parent' | 'tutor'
+  status: EnquiryStatus
+  message: string
+  created_at: string
+  updated_at: string
+  student_id: Id
+  student_name: string | null
+  board_name: string
+  grade_name: string
+  tutor_id: Id
+  tutor_name: string
+  parent_name: string
+  other_party_name: string
+  subjects: string[]
+  last_response_type: ResponseType | null
+  last_response_text: string | null
+  last_response_at: string | null
+  pending_cancellation: boolean
+  /**
+   * PROPOSED (not in the database contract): short reasons this enquiry waits on the caller, one or more of
+   * 'Reply to enquiry' | 'Cancellation request' | 'Confirm lesson' | 'Leave a review'. When absent the UI shows only what
+   * the row itself proves (tutor + Pending, or a pending cancellation) and never guesses about lessons or reviews.
+   */
+  needs_my_action?: string[]
+}
+
+export interface ThreadEnquiry {
+  enquiry_id: Id
+  status: EnquiryStatus
+  message: string
+  created_at: string
+  updated_at: string
+  student_id: Id
+  student_name: string | null
+  board_name: string
+  grade_name: string
+  tutor_id: Id
+  tutor_name: string
+  parent_name: string
+  my_role: 'parent' | 'tutor'
+}
+export interface ThreadResponse { response_id: Id; responder_user_id: Id; responder_name: string; response_type: ResponseType; response_text: string | null; created_at: string }
+export interface ThreadCancellation { cancellation_request_id: Id; requested_by_user_id: Id; status: CancellationStatus; reason: string | null; requested_at: string; responded_by_user_id: Id | null; responded_at: string | null }
+export interface ThreadInteraction { interaction_id: Id; interaction_type: InteractionType; interaction_status: InteractionStatus; reported_by_user_id: Id; reported_at: string; confirmed_by_user_id: Id | null; confirmed_at: string | null; dispute_status: DisputeStatus }
+/** Hidden reviews are returned only to the parent who wrote them. */
+export interface ThreadReview { review_id: Id; interaction_id: Id; rating: number; review_text: string | null; moderation_status: ReviewVisibility; created_at: string }
+export interface EnquiryThread {
+  enquiry: ThreadEnquiry
+  subjects: { subject_id: Id; subject_name: string }[]
+  responses: ThreadResponse[]
+  cancellation_requests: ThreadCancellation[]
+  interactions: ThreadInteraction[]
+  reviews: ThreadReview[]
+}
+export interface InboxQuery { status?: EnquiryStatus | null; limit?: number; offset?: number }
+export interface CreateEnquiryInput { tutor_id: Id; student_id: Id; subject_ids: Id[]; message: string }
+
+// ---------- tutor: dashboard, edit form, offerings, fees, availability ----------
+export interface TutorDashboard {
+  tutor_id: Id
+  profile_status: ProfileStatus
+  submitted_for_review_at: string | null
+  /** Human-readable items still needed to publish, e.g. "identity verification". */
+  missing_for_publication: string[]
+  latest_moderation: { decision: ModerationDecision; reason: string | null; created_at: string } | null
+  verifications: { verification_type: VerificationType; status: VerificationStatus; reviewed_at: string | null }[]
+  enquiry_counts: { pending: number; accepted: number }
+  offering_rows: number
+  active_fee_options: number
+}
+
+export interface EditableFeeOption { fee_option_id: Id; subject_id: Id; subject_name: string; teaching_mode: TeachingMode; amount_inr: Decimal; fee_unit: FeeUnit; is_active: boolean }
+export interface EditableSlot { availability_id: Id; day_of_week: number; start_time: string; end_time: string; is_active: boolean }
+/** get_tutor_profile_for_edit(user_id): includes inactive fees and slots. */
+export interface TutorProfileForEdit {
+  tutor_id: Id
+  bio: string | null
+  qualifications_summary: string
+  experience_years: Decimal
+  photo_url: string | null
+  offers_home_tuition: boolean
+  offers_online_tuition: boolean
+  offers_tutor_home_tuition: boolean
+  home_locality_id: Id | null
+  time_zone: string
+  profile_status: ProfileStatus
+  language_ids: Id[]
+  service_area_locality_ids: Id[]
+  fee_options: EditableFeeOption[]
+  availability: EditableSlot[]
+  offering_rows: OfferingRow[]
+}
+/**
+ * Editing any of these on a PUBLISHED profile sends it back to pending_review (fn_tutor_profile_guard).
+ * Nuance: home_locality_id only counts while offers_tutor_home_tuition is true.
+ * Adding OR removing offerings (add_tutor_offerings / remove_tutor_offerings) does the same, via
+ * trg_offering_review_insert / _delete, even though offerings are not a profile field. The tutor must be told.
+ */
+export const REVIEW_TRIGGER_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'home_locality_id'] as const
+export type ReviewTriggerField = (typeof REVIEW_TRIGGER_FIELDS)[number]
+export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, ReviewTriggerField>>
+
+/** add_tutor_offerings / remove_tutor_offerings(tutor_id, board_id, from_grade_id, to_grade_id, subject_ids) */
+export interface OfferingChange { board_id: Id; from_grade_id: Id; to_grade_id: Id; subject_ids: Id[] }
+export interface OfferingChangeResult { rows_changed: number }
+
+export interface FeeOptionInput { subject_id: Id; teaching_mode: TeachingMode; amount_inr: number; fee_unit: FeeUnit }
+export interface SlotInput { day_of_week: number; start_time: string; end_time: string }
+export interface VerificationInput { verification_type: VerificationType; document_reference: string }
+
+// ---------- admin ----------
+export interface AdminQueueQuery { status?: ProfileStatus; limit?: number; offset?: number }
+/** list_admin_tutor_queue. document_reference is private and visible to admins only. */
+export interface AdminQueueRow {
+  tutor_id: Id
+  full_name: string
+  profile_status: ProfileStatus
+  submitted_for_review_at: string | null
+  identity_status: VerificationStatus | null
+  identity_document_reference: string | null
+  qualification_status: VerificationStatus | null
+  qualification_document_reference: string | null
+  latest_decision: ModerationDecision | null
+  latest_decision_at: string | null
+}
+export interface AdminPendingVerification { verification_id: Id; tutor_id: Id; tutor_name: string; verification_type: VerificationType; document_reference: string | null }
+export interface AdminReviewRow {
+  review_id: Id
+  tutor_id: Id
+  tutor_name: string
+  parent_name: string
+  rating: number
+  review_text: string | null
+  moderation_status: ReviewVisibility
+  created_at: string
+  dispute_status: DisputeStatus
+  last_decision: ReviewDecision | null
+  last_reason: string | null
+}
+export interface AdminReviewQuery { moderation_status?: ReviewVisibility | null; limit?: number; offset?: number }
+export interface Page { limit?: number; offset?: number }

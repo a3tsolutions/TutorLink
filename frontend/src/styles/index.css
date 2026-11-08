@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #173F32;
+  --color-forest-deep: #102C24;
+  --color-ivory: #F5F3E9;
+  --color-ivory-dim: #ECE9DA;
+  --color-sage: #D7E6D3;
+  --color-sage-dim: #B9CFB4;
+  --color-amber: #D99B58;
+  --color-amber-ink: #8A5420;
+  --color-body: #4E5B54;
+  --color-line: #DEDBC9;
+  --color-danger: #A63D2F;
+
+  --font-sans: "Manrope", ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+
+  --shadow-card: 0 1px 2px rgb(16 44 36 / 0.06), 0 6px 20px -8px rgb(16 44 36 / 0.14);
+  --shadow-lift: 0 2px 4px rgb(16 44 36 / 0.06), 0 16px 32px -12px rgb(16 44 36 / 0.22);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-ivory);
+    color: var(--color-body);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  h1, h2, h3, h4 { color: var(--color-forest-deep); line-height: 1.2; }
+  :focus-visible { outline: 3px solid var(--color-amber); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--color-sage); color: var(--color-forest-deep); }
+  button:not(:disabled), [role="button"] { cursor: pointer; }
+}
+
+@layer components {
+  .container-page { width: 100%; max-width: 80rem; margin-inline: auto; padding-inline: 1rem; }
+  @media (min-width: 640px) { .container-page { padding-inline: 1.5rem; } }
+  @media (min-width: 1024px) { .container-page { padding-inline: 2rem; } }
+  .display { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.02em; color: var(--color-forest-deep); }
+  .card { min-width: 0; border-radius: 0.875rem; border: 1px solid var(--color-line); background: #fff; box-shadow: var(--shadow-card); }
+  /* Interactive cards lift slightly and tint their border on hover. */
+  .card-hover { transition: transform .22s cubic-bezier(.2,.7,.2,1), box-shadow .22s, border-color .22s; }
+  .card-hover:hover { transform: translateY(-3px); box-shadow: var(--shadow-lift); border-color: var(--color-sage-dim); }
+  .press { transition: transform .12s; }
+  .press:active { transform: scale(.97); }
+  .input {
+    width: 100%; border-radius: 0.6rem; border: 1px solid var(--color-line); background: #fff;
+    padding: 0.625rem 0.875rem; font-size: 15px; color: var(--color-forest-deep);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .input::placeholder { color: rgb(78 91 84 / 0.6); }
+  .input:hover { border-color: var(--color-sage-dim); }
+  .input:focus { outline: none; border-color: var(--color-forest); box-shadow: 0 0 0 3px rgb(23 63 50 / 0.15); }
+  .input[aria-invalid="true"] { border-color: var(--color-danger); }
+  .label { display: block; margin-bottom: 0.375rem; font-size: 0.875rem; font-weight: 600; color: var(--color-forest-deep); }
+  .chip { display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; background: rgb(215 230 211 / .75);
+    padding: .125rem .625rem; font-size: .75rem; font-weight: 600; color: var(--color-forest); }
+}
+
+.ruled { background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgb(23 63 50 / 0.07) 31px 32px); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+@keyframes slide-in { from { transform: translateX(-100%); } to { transform: none; } }
+.rise { animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
+.rise-2 { animation: rise .7s .15s cubic-bezier(.2,.7,.2,1) both; }
+.rise-3 { animation: rise .7s .3s cubic-bezier(.2,.7,.2,1) both; }
+.drawer-in { animation: slide-in .25s cubic-bezier(.2,.7,.2,1) both; }
+.skeleton { position: relative; overflow: hidden; background: var(--color-ivory-dim); border-radius: .4rem; }
+.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / .6), transparent); animation: shimmer 1.3s infinite; }
+
+/* Long words and lists never spill out of their box. */
+.wrap-safe { overflow-wrap: anywhere; min-width: 0; }
+
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.pop { animation: pop .35s cubic-bezier(.2,.7,.2,1); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in .3s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast-bar { transform-origin: left; animation: toast-bar 3.6s linear both; }
+@keyframes slide-right { from { transform: translateX(100%); } to { transform: none; } }
+.drawer-right { animation: slide-right .3s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.fade-in { animation: fade .25s ease both; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.draw { stroke-dasharray: 6 8; stroke-dashoffset: 280; animation: draw 2.2s .6s cubic-bezier(.4,0,.2,1) both; }
+@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.float { animation: float 6s ease-in-out infinite; }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgb(217 155 88 / .55); } 100% { box-shadow: 0 0 0 10px rgb(217 155 88 / 0); } }
+.pulse-ring { animation: pulse-ring 1.8s ease-out infinite; }
+
+/* Scroll reveal: added by useReveal(); content stays visible without JS. */
+.reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1); }
+.reveal.is-visible { opacity: 1; transform: none; }
+.stagger > * { animation: rise .5s cubic-bezier(.2,.7,.2,1) both; }
+.stagger > *:nth-child(2) { animation-delay: .05s; } .stagger > *:nth-child(3) { animation-delay: .1s; }
+.stagger > *:nth-child(4) { animation-delay: .15s; } .stagger > *:nth-child(5) { animation-delay: .2s; } .stagger > *:nth-child(n+6) { animation-delay: .25s; }
+
+/* Animated accordion using grid rows. */
+.accordion { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; }
+.accordion.open { grid-template-rows: 1fr; }
+.accordion > div { overflow: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .reveal { opacity: 1; transform: none; }
+  .draw { stroke-dashoffset: 0; }
+}
