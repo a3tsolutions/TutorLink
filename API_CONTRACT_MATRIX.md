@@ -1,9 +1,9 @@
 # API_CONTRACT_MATRIX
 
-Last updated: 2026-10-31 (fifth pass, account handoff 5: no endpoint or payload changed; the three frontend assumptions listed in "Fifth-pass frontend assumptions" below were added; nothing compiled or run). Previous note: (fourth pass, account handoff 4: error-kind mapping, the admin queue status filter and the suspended-session notice added below; no endpoint or payload changed, nothing compiled or run). Source of truth for the frontend side: `frontend/src/api/services.ts`, `types.ts`, `http.ts`, `errors.ts`, `ids.ts` (all under `frontend/src/api/`).
-Source for backend status: `backend/BACKEND_PROGRESS.md` (Phase 1 only: `/health`, CORS, error envelope, SQLSTATE mapping; **no business or auth endpoints exist yet**).
+Last updated: 2026-11-09 (audit against the live backend in `backend/app/` and the passing test suite in `backend/tests/`). The backend currently implements phase 1 through 4a: auth, public reference/discovery, parent/student management, and enquiry inbox/thread/create/respond/withdraw/close. Phases 4b, 5 and 6 remain future work. Source of truth for the frontend side: `frontend/src/api/services.ts`, `types.ts`, `http.ts`, `errors.ts`, `ids.ts` (all under `frontend/src/api/`).
+Source for backend status: `backend/BACKEND_PROGRESS.md` and the actual routes in `backend/app/api/v1/`.
 
-**Project layout (2026-10-31).** `frontend/`, `backend/` and `database/` are sibling folders; this file stays in the project root. Any bare `src/...` path in this document means `frontend/src/...`, `BACKEND_PROGRESS.md` means `backend/BACKEND_PROGRESS.md`, SQL files and `db_descibe.txt` are in `database/`, and `FRONTEND_GAP_REGISTER.md` and `FRONTEND_TEST_REPORT.md` are in `frontend/`.
+**Project layout (2026-11-09).** `frontend/`, `backend/` and `database/` are sibling folders; this file stays in the project root. Any bare `src/...` path in this document means `frontend/src/...`, `BACKEND_PROGRESS.md` means `backend/BACKEND_PROGRESS.md`, SQL files and `db_descibe.txt` are in `database/`, and `FRONTEND_GAP_REGISTER.md` and `FRONTEND_TEST_REPORT.md` are in `frontend/`.
 
 ## Fifth-pass frontend assumptions (proposed, no backend change requested yet)
 
@@ -13,9 +13,10 @@ Source for backend status: `backend/BACKEND_PROGRESS.md` (Phase 1 only: `/health
 
 ## Contract status legend
 
-- **Verified frontend contract**: the frontend code, types and screens agree with each other (read-checked; not compiled or run in this pass).
-- **Agreed with backend developer**: none recorded in the repo. Nothing below is in this class.
-- **Proposed**: every endpoint path, method and payload below is a frontend proposal awaiting backend approval. None is implemented.
+- **Implemented in backend**: the route and payload are present in `backend/app/api/v1/` and covered by the current backend tests.
+- **Verified frontend contract**: the frontend code, types and screens agree with each other.
+- **Agreed with backend developer**: none recorded in the repo; the frontend still treats some items as assumptions unless the backend contract is explicitly confirmed.
+- **Proposed**: every endpoint path, method and payload below is a frontend proposal awaiting backend approval. These are the remaining phases (4b, 5 and 6).
 
 ## Global conventions (proposed)
 

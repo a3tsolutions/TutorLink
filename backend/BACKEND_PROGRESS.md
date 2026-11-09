@@ -2,210 +2,172 @@
 
 ## Status
 
-Phase 0 contract audit complete. Phase 1 scaffold implemented. No backend directory or existing
-backend implementation was found. No database or frontend files were changed. The authoritative
-database reference is `db_descibe.txt`; no schema changes or migration execution are approved.
+Phases 1 to 4a are implemented. 140 tests pass (build sandbox) using fake repositories. The real SQL,
+the database triggers, the connection pool, Neon, the Vercel rewrite and Safari cookies have **not**
+been verified. Neon is not set up yet; all remaining phases are built and tested without a database,
+and the first real run covers everything at once.
 
-## Workspace and proposed location
+No frontend source and no database object has been changed. The authoritative database reference is
+`database/db_descibe.txt`. No schema change or migration is approved.
 
-The existing frontend root is `tutorlink/`. Create the backend incrementally at `tutorlink/backend/`.
-No Git initialization or terminal commands were used.
+## Phase table
 
-## API-to-database map
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Contract audit | Done |
+| 1 | Scaffold, settings, pool, `/health`, CORS, error envelope | Done |
+| 2 | Auth, sessions, guards, CSRF origin check, throttle, `create_admin` | Done |
+| 3 | Reference data, public search, public tutor profile | Done |
+| 4a | Parent students, contact preference, enquiries: inbox, thread, create, respond, withdraw, close | Done |
+| 4b | Cancellation requests and decisions, report lesson, update lesson status, confirm, review, dispute stub (403) | Next |
+| 5 | Tutor: dashboard, profile (lazy create), submit, offerings, languages, service areas, fees, availability, verification documents | Pending |
+| 6 | Admin: tutor queue, pending documents, reviews, verification decisions, profile moderation, publish, review moderation | Pending |
+| 7 | Integration tests on a Neon branch, Neon tuning (pool health check, longer timeouts), `render.yaml`, final README | Pending |
 
-- **Auth** (`/auth/*`): backend-only password verification/session handling. Register transaction:
-  insert `users`, then the appropriate parent/tutor profile; public signup must not create admins.
-- **Reference/discovery**: `get_reference_data()`, `list_subjects_for_level()`,
-  `search_tutors()` with backend limit/offset, `get_public_tutor_profile()`.
-- **Parent**: `list_parent_students()`; student and required-subject inserts/updates/deletes;
-  update only the caller's `parent_profiles.preferred_contact_method`.
-- **Enquiries/lessons/reviews**: `list_my_enquiries()`, `get_enquiry_thread()`, database-guarded
-  DML for responses, status changes, cancellation requests, interactions and reviews. Enquiry and
-  subject inserts must share a transaction; bind every party/profile ID to the server session.
-- **Tutor**: `get_tutor_dashboard()`, `get_tutor_profile_for_edit()`,
-  `get_tutor_offering_rows()`, `add_tutor_offerings()` / `remove_tutor_offerings()`, and guarded
-  DML for profile, languages, areas, fees, availability and verification.
-- **Admin**: `list_admin_tutor_queue()`, `list_admin_pending_verifications()`,
-  `list_admin_reviews()` and guarded moderation DML. Never directly update review visibility.
+## Workspace
 
-Database signatures, output fields, SQLSTATE mapping and table grants are recorded in
-`db_descibe.txt` §§2, 8–10 (notably lines 568–588 and 1971–2033).
-
-## Gaps and security concerns
-
-- `GET /me/reviews`: no documented function; a scoped query over existing review data may be
-  possible, but must bind parent ownership and preserve hidden reviews only for their author.
-- Inbox `needs_my_action`: not returned by `list_my_enquiries()`; lesson/review action derivation
-  is unspecified. Do not fabricate it.
-- Search summary fields (`offerings`, fees, service areas, days, verification): absent from
-  `search_tutors()`; proposal only, not part of this implementation.
-- Dispute raise/resolve authorization and workflow are not defined; do not implement until specified.
-- Admin account management and enquiry listing are not documented; keep unsupported.
-- Password reset, verification, notifications, file storage and payments are backend-only gaps.
-- Session persistence/revocation is not provided by the database. Phase 1 must choose an approved
-  session store; do not claim a signed cookie alone supports revocation.
-- Use only `tutorlink_api`; derive identity and role server-side; parameterize SQL; keep password
-  hashes/document references private; restrict CORS to configured origins; protect cookie-auth
-  writes against CSRF; map database errors to the frontend's `{ "error": { "code", "message",
-  "fields"? } }` envelope.
-- Confirm function EXECUTE defaults and `PUBLIC` privileges against intended public access before
-  deployment (§10 notes functions without explicit grants inherit PostgreSQL's PUBLIC default).
-
-## Proposed architecture and phases
-
-FastAPI routers + Pydantic request/response schemas; psycopg 3 async pool; small repository/service
-modules issuing parameterized SQL and calling existing functions. Central config, session/security,
-SQLSTATE-to-HTTP mapping, credentialed CORS and health check. No ORM and no duplicated business rules.
-
-1. **Phase 1:** app/config, async pool, health check, CORS, error envelope and DB connectivity.
-2. **Phase 2:** password hashing, registration/login/logout/me, sessions and role dependencies.
-3. **Phase 3:** reference data and paginated public discovery.
-4. **Phase 4:** parent, enquiries, lessons and reviews (defer disputes until contract is defined).
-5. **Phase 5:** tutor workflows, preserving retryable multi-step signup.
-6. **Phase 6:** supported admin moderation endpoints only.
-7. **Phase 7:** isolated tests, privacy/authorization/concurrency hardening and integration docs.
-
-## First files proposed for Phase 1
-
-`backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/errors.py`,
-`backend/app/db/connection.py`, `backend/app/api/router.py`, `backend/requirements.txt`,
-`backend/.env.example`, and `backend/README.md`. Add tests as the foundation is shaped.
-
-## Current phase / next step
-
-Current: Phase 1 implemented, not yet locally validated. Next: user runs the Phase 1 checks below.
-Resolve session-store selection before implementing Phase 2; no DB schema change is authorized.
-
-## Phase 1 implementation
-
-Created the FastAPI app, environment settings, async psycopg pool, CORS allowlist, `/health` database
-check, SQLSTATE/HTTP/validation error envelope handlers, setup instructions, and focused SQLSTATE
-tests. No authentication or business endpoints were added.
-
-Validation could not be run in this environment. From `S:\\Projects\\TutorLink\\tutorlink\\backend`,
-run `python -m pip install -r requirements.txt`, then `python -m pytest`. For the live health check,
-copy `.env.example` to `.env`, configure a reachable `tutorlink_api` connection, run
-`uvicorn app.main:app --reload`, and request `http://127.0.0.1:8000/health`.
-
-
-## Taquee
-
-# TutorLink backend progress
-
-## Status
-
-Phase 0 contract audit complete. Phase 1 scaffold implemented. No backend directory or existing
-backend implementation was found. No database or frontend files were changed. The authoritative
-database reference is `db_descibe.txt`; no schema changes or migration execution are approved.
-
-## Workspace and proposed location
-
-The existing frontend root is `tutorlink/`. Create the backend incrementally at `tutorlink/backend/`.
-No Git initialization or terminal commands were used.
+Frontend root `tutorlink/`, backend in `tutorlink/backend/`. Database documentation in `database/`.
 
 ## API-to-database map
 
-- **Auth** (`/auth/*`): backend-only password verification/session handling. Register transaction:
-  insert `users`, then the appropriate parent/tutor profile; public signup must not create admins.
-- **Reference/discovery**: `get_reference_data()`, `list_subjects_for_level()`,
-  `search_tutors()` with backend limit/offset, `get_public_tutor_profile()`.
-- **Parent**: `list_parent_students()`; student and required-subject inserts/updates/deletes;
-  update only the caller's `parent_profiles.preferred_contact_method`.
-- **Enquiries/lessons/reviews**: `list_my_enquiries()`, `get_enquiry_thread()`, database-guarded
-  DML for responses, status changes, cancellation requests, interactions and reviews. Enquiry and
-  subject inserts must share a transaction; bind every party/profile ID to the server session.
-- **Tutor**: `get_tutor_dashboard()`, `get_tutor_profile_for_edit()`,
-  `get_tutor_offering_rows()`, `add_tutor_offerings()` / `remove_tutor_offerings()`, and guarded
-  DML for profile, languages, areas, fees, availability and verification.
-- **Admin**: `list_admin_tutor_queue()`, `list_admin_pending_verifications()`,
-  `list_admin_reviews()` and guarded moderation DML. Never directly update review visibility.
+- **Auth** (`/auth/*`): backend-only password verification and sessions. Register: insert `users`,
+  then `parent_profiles` for parents, in one transaction. Public sign-up never creates an admin.
+- **Reference and discovery:** `get_reference_data()`, `list_subjects_for_level()`, `search_tutors()`
+  (with backend limit and offset), `get_public_tutor_profile()`.
+- **Parent (done):** `list_parent_students()`; `student_profiles` and `student_required_subjects`
+  insert, update, delete; update only the caller's `parent_profiles.preferred_contact_method`.
+- **Enquiries (done):** `list_my_enquiries(p_user_id, p_status, p_limit, p_offset)`,
+  `get_enquiry_thread(p_user_id, p_enquiry_id)`, `fn_enquiry_parties(p_enquiry_id)` (status and the two
+  user ids, used for actor checks), `enquiries` and `enquiry_subjects` inserts in one transaction,
+  `enquiry_responses` inserts, `enquiries.status` updates for withdraw and close.
+- **Lessons, cancellations, reviews (4b):** `enquiry_cancellation_requests`, `tuition_interactions`,
+  `reviews`, all database-guarded DML. The backend binds every party id to the session.
+- **Tutor (5):** `get_tutor_dashboard()`, `get_tutor_profile_for_edit()`, `get_tutor_offering_rows()`,
+  `add_tutor_offerings()`, `remove_tutor_offerings()`, and guarded DML for profile, languages, areas,
+  fees, availability and verification.
+- **Admin (6):** `list_admin_tutor_queue()`, `list_admin_pending_verifications()`, `list_admin_reviews()`
+  (take `p_admin_user_id`) and guarded moderation DML. Never update review visibility directly.
+- **Helpers:** `assert_admin_user`, `parent_id_of_user`, `tutor_id_of_user`. All functions are
+  granted to `tutorlink_backend`.
 
-Database signatures, output fields, SQLSTATE mapping and table grants are recorded in
-`db_descibe.txt` §§2, 8–10 (notably lines 568–588 and 1971–2033).
+Signatures, output fields, SQLSTATE mapping and grants: `db_descibe.txt` sections 2 and 8 to 10.
+Enquiry status changes, cancellations, lessons and reviews are enforced by triggers; the backend
+still decides **who** may do what.
 
-## Gaps and security concerns
+## Routes that exist
 
-- `GET /me/reviews`: no documented function; a scoped query over existing review data may be
-  possible, but must bind parent ownership and preserve hidden reviews only for their author.
-- Inbox `needs_my_action`: not returned by `list_my_enquiries()`; lesson/review action derivation
-  is unspecified. Do not fabricate it.
-- Search summary fields (`offerings`, fees, service areas, days, verification): absent from
-  `search_tutors()`; proposal only, not part of this implementation.
-- Dispute raise/resolve authorization and workflow are not defined; do not implement until specified.
-- Admin account management and enquiry listing are not documented; keep unsupported.
-- Password reset, verification, notifications, file storage and payments are backend-only gaps.
-- Session persistence/revocation is not provided by the database. Phase 1 must choose an approved
-  session store; do not claim a signed cookie alone supports revocation.
-- Use only `tutorlink_api`; derive identity and role server-side; parameterize SQL; keep password
-  hashes/document references private; restrict CORS to configured origins; protect cookie-auth
-  writes against CSRF; map database errors to the frontend's `{ "error": { "code", "message",
-  "fields"? } }` envelope.
-- Confirm function EXECUTE defaults and `PUBLIC` privileges against intended public access before
-  deployment (§10 notes functions without explicit grants inherit PostgreSQL's PUBLIC default).
+GET /health; POST /v1/auth/register, /login, /logout; GET /v1/auth/me; GET /v1/reference-data;
+GET /v1/reference-data/subjects; GET /v1/tutors/search; GET /v1/tutors/{tutor_id};
+GET and POST /v1/me/students; PUT and DELETE /v1/me/students/{student_id}; PATCH /v1/me/parent-profile;
+GET /v1/me/enquiries; GET /v1/me/enquiries/{enquiry_id}; POST /v1/enquiries;
+POST /v1/enquiries/{enquiry_id}/responses, /withdraw, /close.
 
-## Proposed architecture and phases
+## Routes still to build (from `API_CONTRACT_MATRIX.md` and `services.ts`)
 
-FastAPI routers + Pydantic request/response schemas; psycopg 3 async pool; small repository/service
-modules issuing parameterized SQL and calling existing functions. Central config, session/security,
-SQLSTATE-to-HTTP mapping, credentialed CORS and health check. No ORM and no duplicated business rules.
+- **4b, enquiries:** POST `/enquiries/{id}/cancellation-requests`, `/interactions`; POST
+  `/cancellation-requests/{id}/decision`; PATCH `/interactions/{id}`; POST `/interactions/{id}/confirm`,
+  `/dispute` (403 for now), `/review`.
+- **Tutor:** GET `/me/tutor/dashboard` (404 without a profile); GET and PATCH `/me/tutor/profile`;
+  POST `/me/tutor/submit`; GET and POST `/me/tutor/offerings`; POST `/me/tutor/offerings/remove`;
+  PUT `/me/tutor/languages`; PUT `/me/tutor/service-areas`; POST and PATCH `/me/tutor/fee-options`;
+  POST and PATCH `/me/tutor/availability`; POST `/me/tutor/verifications`.
+- **Admin:** GET `/admin/tutors`, `/admin/verifications/pending`, `/admin/reviews`; PATCH
+  `/admin/verifications/{id}`; POST `/admin/tutors/{id}/moderation`, `/admin/tutors/{id}/publish`,
+  `/admin/reviews/{id}/moderation`.
 
-1. **Phase 1:** app/config, async pool, health check, CORS, error envelope and DB connectivity.
-2. **Phase 2:** password hashing, registration/login/logout/me, sessions and role dependencies.
-3. **Phase 3:** reference data and paginated public discovery.
-4. **Phase 4:** parent, enquiries, lessons and reviews (defer disputes until contract is defined).
-5. **Phase 5:** tutor workflows, preserving retryable multi-step signup.
-6. **Phase 6:** supported admin moderation endpoints only.
-7. **Phase 7:** isolated tests, privacy/authorization/concurrency hardening and integration docs.
+## Gaps and security notes
 
-## First files proposed for Phase 1
+- `GET /me/reviews`: no documented function. Skipped.
+- Inbox `needs_my_action`: not returned by `list_my_enquiries()`. Not fabricated.
+- Search summary fields (offerings, fees, areas, days, verification) are absent from
+  `search_tutors()`. Skipped.
+- Disputes: workflow and authorization undefined. `POST /interactions/{id}/dispute` will return 403.
+- Admin account management and enquiry listing: not in the contract. Unsupported.
+- Password reset, email verification, notifications, file storage, payments: not built.
+- Sessions are stateless. Revocation is limited to password change, suspension, role change and
+  deletion (all effective next request). Logout clears one browser only; accepted.
+- Connect only as `tutorlink_api`; derive identity and role server-side; parameterize all SQL; keep
+  password hashes and document references private; restrict CORS to configured origins; refuse
+  writes from foreign origins; map database errors to the `{error:{code,message,fields?}}` envelope.
+- Parents and tutors never see each other's email, phone or contact preference. Inbox and thread
+  response models are allow-lists, and a test proves a leaked column is dropped.
+- Database quirks the backend compensates for: lower-case emails (unique index is case-sensitive);
+  enquiry actor checks (who may accept, withdraw, close); dispute stays 403; EXECUTE on definer
+  functions is not tightened (the database is frozen).
+- To confirm on the first real run: `fn_enquiry_parties` has no explicit GRANT, so it relies on
+  PostgreSQL's default EXECUTE for PUBLIC. If `tutorlink_api` cannot call it, every enquiry action
+  returns 500 and the fix is a one-line GRANT (database change, needs the owner's approval).
 
-`backend/app/main.py`, `backend/app/core/config.py`, `backend/app/core/errors.py`,
-`backend/app/db/connection.py`, `backend/app/api/router.py`, `backend/requirements.txt`,
-`backend/.env.example`, and `backend/README.md`. Add tests as the foundation is shaped.
+## Architecture
 
-## Current phase / next step
+FastAPI routers, Pydantic v2 schemas, psycopg 3 async pool (`AsyncConnectionPool`, autocommit),
+small repository and service modules with parameterized SQL and calls to the existing functions. No
+ORM and no duplicated business rules: triggers remain the source of truth. Layers:
+router (HTTP) → service (rules, ownership, actor checks) → repository (SQL).
 
-Current: Phase 2 (auth, sessions, guards) implemented; 25 unit/flow tests pass; the real SQL has
-NOT been run against a database yet. Next: run the Phase 2 checks below against Neon, then Phase 3
-(reference data and discovery). No DB schema change is authorized or needed.
+## Decisions (2026-11-08 and 2026-11-09)
 
-## Decisions (2026-11-08)
+- Hosting: frontend on Vercel, API on Render, database on Neon.
+- No frontend source change, no database change. One `vercel.json` rewrite is allowed.
+- Sessions: signed cookie with user id and password-hash fingerprint; user re-loaded every request.
+  No Redis, no sessions table.
+- Cookie reaches the browser first-party through the Vercel rewrite; fallback `COOKIE_SAMESITE=none`.
+- Tutor `tutor_profiles` row is created on the first profile save; the dashboard 404s until then.
+- Suspended accounts: reads and logout allowed, writes refused.
+- Not built on purpose: disputes, admin account and enquiry lists, `needs_my_action`, `/me/reviews`,
+  search summary fields.
+- Naming follows the database (snake_case, repositories named after tables, ids as strings).
+- Ids: out as strings (`Id`), in as `BigintId`. Response models are allow-lists.
+- Public endpoints never return 401; impossible or non-public tutor ids return 404.
+- Search: explicit ORDER BY with LIMIT and OFFSET; limit 1..100 (default 20), offset 0..100000.
+- Public calls run as `tutorlink_api`; `SET ROLE tutorlink_public_reader` would fail.
+- Enquiries: a non-party always gets 404; only the tutor accepts or declines; only the parent withdraws a
+  Pending enquiry; either party closes an Accepted one; status changes use a guarded UPDATE (409 on a race).
+- A student that has enquiries cannot be deleted (409).
+- `education_level` on the subjects route is limited to `Schooling` or `Junior College` (422 otherwise), so a typo is never confused with a level that has no subjects.
+- Trigger rule messages (23514 without a constraint name) are shown to the person as written.
+- Approve and publish remain two admin calls.
 
-- Hosting: frontend on Vercel, API on Render, database on Neon. No frontend source or database change.
-- Sessions: signed stateless cookie + fingerprint of `users.password_hash`, user re-loaded from the
-  database on every request (no Redis, no sessions table). Logout clears the cookie only; accepted.
-- Cookie reaches the browser first-party through a one-line Vercel rewrite of `/v1/*` to Render
-  (`vercel.json`); otherwise `COOKIE_SAMESITE=none`. Frontend variable: `VITE_API_BASE_URL=/v1`.
-- Tutor `tutor_profiles` row is created on the first profile save (it needs qualifications,
-  experience and a teaching mode that sign-up does not collect). Dashboard 404s until then.
-- Suspended accounts: reads and logout allowed, writes refused (`require_role(..., write=True)`).
-- Not built on purpose: disputes (403 until the rule is defined), admin accounts/enquiry lists,
-  `needs_my_action`, `/me/reviews`, search summary fields.
-- Naming follows the database: snake_case, repositories named after tables (`repositories/users.py`),
-  request/response fields identical to column names, ids as strings.
+## Phase notes
 
-## Phase 2 implementation
+**Phase 1.** FastAPI app, environment settings, async psycopg pool, CORS allowlist, `/health` database
+check, SQLSTATE, HTTP and validation error envelope handlers, and `tests/test_errors.py`.
 
-Added `core/security.py` (argon2id, signed session token, fingerprint), `core/ratelimit.py`
-(in-memory login throttle), `core/serialization.py` (`Id`), `AppError` and 429 in `core/errors.py`,
-`db/connection.get_conn`, `api/deps.py` (`optional_user`, `current_user`, `require_role`,
-`verify_origin`), `repositories/users.py`, `services/auth_service.py`, `schemas/auth.py`,
-`api/v1/auth.py` (register, login, logout, me), the `/v1` router, and `scripts/create_admin.py`.
+**Phase 2.** `core/security.py`, `core/ratelimit.py`, `core/serialization.py`, `AppError` and 429,
+`get_conn`, `api/deps.py`, `repositories/users.py`, `services/auth_service.py`, `schemas/auth.py`,
+`api/v1/auth.py`, the `/v1` router, `scripts/create_admin.py`. 23 tests.
 
-Validated here: `python -m pytest` (25 passed) using a fake users repository. Not validated here:
-the SQL in `repositories/users.py`, the pool, Neon, the Vercel rewrite, cookies in Safari.
+**Phase 3.** Reference data, search and public profile (4 public routes). `search_tutors()` has no paging,
+so the repository wraps it with its own ORDER BY plus LIMIT and OFFSET. `locality_id` is required for `home`
+and `tutor_home`; `max_distance_km` is checked (0 to 10) only for `tutor_home`. 26 tests, plus 6 added for
+the education-level fix.
 
-Checks to run (from `backend/`, with `.env` set): `python -m pytest`; `uvicorn app.main:app --reload`;
-`python -m scripts.create_admin --email ... --name ...`; then register, login, `GET /v1/auth/me` and
-logout from the frontend in API mode.
+**Phase 4a.** 11 routes. New: `schemas/students.py`, `schemas/enquiries.py`, `repositories/students.py`,
+`repositories/enquiries.py`, `services/parent_service.py`, `services/enquiry_service.py`, `api/v1/parent.py`,
+`api/v1/enquiries.py`, `tests/support.py`, `tests/test_parent_students.py` (32), `tests/test_enquiries.py` (51).
+Changed: `api/router.py`, `core/errors.py` (trigger messages), `schemas/common.py` (`parse_id_or_404`).
+Creating an enquiry and its subjects, and creating or updating a student and its subjects, each run in one
+transaction. A foreign-key failure becomes a 422 naming the field (`board_id`, `grade_id`, `student_id`,
+`subject_ids`); a second active enquiry with the same tutor is a 409.
 
-## Phase 1 implementation
+## Checks to run when Neon is ready
 
-Created the FastAPI app, environment settings, async psycopg pool, CORS allowlist, `/health` database
-check, SQLSTATE/HTTP/validation error envelope handlers, setup instructions, and focused SQLSTATE
-tests. No authentication or business endpoints were added.
+From `backend/`, with `.env` set:
 
-Validation could not be run in this environment. From `S:\\Projects\\TutorLink\\tutorlink\\backend`,
-run `python -m pip install -r requirements.txt`, then `python -m pytest`. For the live health check,
-copy `.env.example` to `.env`, configure a reachable `tutorlink_api` connection, run
-`uvicorn app.main:app --reload`, and request `http://127.0.0.1:8000/health`.
+1. Restore the v4 dump (`pg_restore` 18 or newer) and create the `tutorlink_api` login.
+2. `python -m pytest`
+3. `uvicorn app.main:app --reload`, then `GET /health`.
+4. `python -m scripts.create_admin --email ... --name "..."`
+5. Frontend in API mode: register, log in, `GET /v1/auth/me`, log out.
+6. Reference data, search (all three modes), and a tutor profile (published, unpublished, missing).
+7. Parent flow: add a student, send an enquiry to a published tutor, read the inbox and thread.
+8. A second parent must get 404 for the first parent's enquiry and student.
+9. Confirm `tutorlink_api` can run `fn_enquiry_parties` (any enquiry action works).
+10. After deploying: confirm the Vercel rewrite and a Safari login.
+
+## Next step
+
+Phase 4b: cancellation requests and decisions, report a lesson, update lesson status, confirm, write a
+review, and the dispute stub (403). Re-read the trigger rules for `enquiry_cancellation_requests`,
+`tuition_interactions` and `reviews` first, then follow the same pattern: schemas, repositories, services
+that enforce the actor rules, routers, fake-repository tests, docs, zip.

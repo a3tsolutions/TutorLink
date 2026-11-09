@@ -166,7 +166,6 @@ def test_me_requires_a_valid_session(client: TestClient) -> None:
     res = client.get("/v1/auth/me")
     assert res.status_code == 401 and res.json()["error"]["code"] == "unauthenticated"
     register(client)
-    client.cookies.clear()
     client.cookies.set("tl_session", "tampered")
     assert client.get("/v1/auth/me").status_code == 401
 

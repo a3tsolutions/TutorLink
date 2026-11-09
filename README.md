@@ -10,11 +10,6 @@ so connecting the FastAPI backend is mostly a 1:1 port.
 > API mode uses the shared HTTP service layer and requires `VITE_DATA_MODE=api` plus `VITE_API_BASE_URL`;
 > it never falls back to demo data. The **Demo** pill appears only in demo mode.
 
-> **Backend status.** The FastAPI backend currently provides database health and authentication
-> (`/v1/auth/register`, `/v1/auth/login`, `/v1/auth/logout`, `/v1/auth/me`). Marketplace APIs for
-> tutor discovery, students, enquiries, tutor management and admin moderation are not implemented
-> yet; use demo mode for those flows. See the [backend development report](backend/BACKEND_DEVELOPMENT_REPORT.md).
-
 ## Run it
 
 Requires **Node.js 18+**.
@@ -38,6 +33,10 @@ npm run preview    # serve the production build
 | `src/db/enquiryView.ts` | Joins for the enquiry detail screen |
 
 ### Suggested FastAPI endpoints (one per store action)
+
+> The table below was the original suggestion. The routes the backend actually implements follow
+> `src/api/services.ts` and `API_CONTRACT_MATRIX.md` (for example `/v1/me/students`, not
+> `/parents/me/students`). See the backend section further down for what exists today.
 
 | Store action | Endpoint |
 |---|---|
@@ -119,30 +118,32 @@ Browser routing needs the host to serve `index.html` for every path. `public/_re
 # TutorLink API (backend)
 
 FastAPI backend for the existing TutorLink frontend and the PostgreSQL v4 database
-(`database/db_descibe.txt` is the authoritative description). It connects as the `tutorlink_api`
-role, never as `postgres`. Database credentials belong only in the backend's environment, never in
-`VITE_` variables. **The frontend source and the database are not changed by the backend project.**
-The only frontend-side change is deployment configuration: one rewrite line in `vercel.json` and
-the environment variable `VITE_API_BASE_URL`.
+(`database/db_descibe.txt` is the authoritative description). It lives in `backend/` and connects
+as the `tutorlink_api` role, never as `postgres`. Database credentials belong only in the backend's
+environment, never in `VITE_` variables. **The frontend source and the database are not changed by
+the backend project.** The only frontend-side change is deployment configuration: one rewrite line
+in `vercel.json` and the environment variable `VITE_API_BASE_URL`.
 
-For the complete implementation inventory, test results, and remaining gaps, see
-[BACKEND_DEVELOPMENT_REPORT.md](backend/BACKEND_DEVELOPMENT_REPORT.md).
+Detailed backend documentation: `backend/README.md` (setup, endpoints, files, decisions, who may do
+what) and `backend/BACKEND_PROGRESS.md` (progress log and contract notes).
 
 ## Current progress
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | App scaffold, settings, async DB pool, `/health`, CORS allowlist, error envelope, SQLSTATE mapping | Done. Error-mapping tests pass. |
-| 2 | Passwords, register / login / logout / me, signed-cookie sessions, role and suspended-account guards, origin check, login throttle, first-admin script | Done. 25 tests pass (auth flow uses a fake users repository). The real SQL has **not** been run against Neon yet. |
-| 3 | Reference data and paginated public search and tutor profile | Next |
-| 4 | Parent students, enquiries, lessons (interactions), reviews | Pending |
-| 5 | Tutor workflows (profile, offerings, languages, areas, fees, availability, documents, submit) | Pending |
+| 1 | App scaffold, settings, async DB pool, `/health`, CORS allowlist, error envelope, SQLSTATE mapping | Done |
+| 2 | Passwords, register / login / logout / me, signed-cookie sessions, role and suspended-account guards, CSRF origin check, login throttle, first-admin script | Done |
+| 3 | Reference data, paginated public tutor search, public tutor profile | Done |
+| 4a | Parent students, contact preference, enquiries (inbox, thread, create, respond, withdraw, close) | Done |
+| 4b | Cancellation requests, lessons (interactions), reviews, dispute stub (403) | Next |
+| 5 | Tutor workflows (dashboard, profile, offerings, languages, areas, fees, availability, documents, submit) | Pending |
 | 6 | Admin moderation (queue, documents, reviews, publish) | Pending |
-| 7 | Integration tests on a Neon branch, hardening, deployment config (`render.yaml`) | Pending |
+| 7 | Integration tests on a Neon branch, Neon tuning, `render.yaml`, final docs | Pending |
 
-**What was and was not verified.** Verified: `python -m pytest -q` passes (25 tests) in the backend
-virtual environment. **Not verified:** the SQL in `repositories/users.py` against a real database,
-the connection pool against Neon, the Vercel rewrite, and cookies in Safari.
+**What was and was not verified.** Verified: `python -m pytest` passes with **140 tests** in the build
+sandbox. The tests use in-memory fake repositories. **Not verified:** the real SQL in the repositories,
+the database functions and triggers, the connection pool, Neon, the Vercel rewrite, and cookies in
+Safari. Neon is not set up yet; the first real run covers all finished phases at once.
 
 ## Local setup
 
@@ -155,24 +156,37 @@ the connection pool against Neon, the Vercel rewrite, and cookies in Safari.
 6. `GET /health` returns `{"status":"ok"}` when the database is reachable, otherwise a `503`
    error envelope. The API refuses to start if `DATABASE_URL` is missing, the database cannot be
    reached, or `SESSION_SECRET` is shorter than 32 characters.
-7. Tests: `python -m pytest` (run from `backend/`).
+7. Tests (no database needed): `python -m pytest`, run from `backend/`.
 
 Frontend in development: set `VITE_DATA_MODE=api` and `VITE_API_BASE_URL=http://localhost:8000/v1`
 in the frontend's `.env.local`, and keep `CORS_ORIGINS=http://localhost:5173`.
 
 ## Endpoints that exist
 
-| Route | Notes |
-|---|---|
-| `GET /health` | Root, no prefix. Checks the database. |
-| `POST /v1/auth/register` | Parent: user + parent profile in one transaction. Tutor: user only (the tutor profile is created on the first profile save). Logs the person in. Public sign-up can never create an admin. |
-| `POST /v1/auth/login` | Wrong email or password: 401 "Incorrect email or password." Repeated failures: 429 with `Retry-After`. |
-| `POST /v1/auth/logout` | 204. Clears the cookie in this browser. |
-| `GET /v1/auth/me` | The signed-in person, or 401. |
+| Route | Access | Notes |
+|---|---|---|
+| `GET /health` | Public | Root, no prefix. Checks the database. |
+| `POST /v1/auth/register` | Public | Parent: user + parent profile in one transaction. Tutor: user only. Logs the person in. Never creates an admin. |
+| `POST /v1/auth/login` | Public | Wrong email or password: 401. Repeated failures: 429 with `Retry-After`. |
+| `POST /v1/auth/logout` | Anyone | 204. Clears the cookie in this browser. |
+| `GET /v1/auth/me` | Signed in | The signed-in person, or 401. |
+| `GET /v1/reference-data` | Public | Boards, grades, subjects, languages, localities. Browser-cached 5 minutes. |
+| `GET /v1/reference-data/subjects?education_level=` | Public | Subjects for one level. `education_level` must be exactly `Schooling` or `Junior College`; anything else is a 422. |
+| `GET /v1/tutors/search` | Public | `mode` required (`home`, `online`, `tutor_home`); `locality_id` required for `home` and `tutor_home`; optional filters, `limit` (1 to 100, default 20), `offset`. Stable order. |
+| `GET /v1/tutors/{id}` | Public | Full public profile. 404 for an unpublished, suspended, missing or impossible id. |
+| `GET`, `POST /v1/me/students` | Parent | List, create (student and subjects in one transaction). |
+| `PUT`, `DELETE /v1/me/students/{id}` | Parent | Update (replaces subjects), delete. A student that has enquiries gives 409. Another parent's student is 404. |
+| `PATCH /v1/me/parent-profile` | Parent | `preferred_contact_method`: `email`, `phone` or null. |
+| `GET /v1/me/enquiries` | Parent or tutor | Inbox; optional `status`, `limit`, `offset`. |
+| `GET /v1/me/enquiries/{id}` | Parent or tutor | Whole conversation. 404 unless the caller is the enquiry's parent or tutor. |
+| `POST /v1/enquiries` | Parent | Enquiry and subjects in one transaction. A second active enquiry with the same tutor is 409. |
+| `POST /v1/enquiries/{id}/responses` | Parent or tutor | `Message` (either party) or `Accepted` / `Declined` (tutor only). |
+| `POST /v1/enquiries/{id}/withdraw` | Parent | Withdraw a Pending enquiry. |
+| `POST /v1/enquiries/{id}/close` | Parent or tutor | Either party closes an Accepted enquiry. |
 
-Everything else is a later phase (see `BACKEND_PROGRESS.md`). Naming follows the database:
-snake_case, repositories named after tables, request and response fields identical to column names,
-bigint ids sent as strings.
+Everything else is a later phase. Writes also refuse suspended accounts. Naming follows the database:
+snake_case, repositories named after tables or views, request and response fields identical to column
+names, bigint ids sent as strings.
 
 ## Decisions
 
@@ -180,18 +194,24 @@ bigint ids sent as strings.
 |---|---|---|
 | Hosting | Frontend on Vercel, API on Render, database on Neon | Chosen by the project owner |
 | Changes allowed | No frontend source changes, no database changes. One `vercel.json` rewrite line is allowed. | Keep the finished frontend and database untouched |
-| Sessions | Signed cookie holding the user id and a fingerprint of `users.password_hash`. The user is re-loaded from `users` on every request. | No Redis (college project, no real users) and no sessions table (no database change). Survives Render restarts. |
+| Sessions | Signed cookie holding the user id and a fingerprint of `users.password_hash`. The user is re-loaded from `users` on every request. | No Redis (college project, no real users) and no sessions table. Survives Render restarts. |
 | Logout | Clears the cookie in this browser only. A copied cookie stays valid until it expires (7 days). | Accepted trade-off of stateless sessions |
-| Browser reach | One-line Vercel rewrite `/v1/*` to Render, with `VITE_API_BASE_URL=/v1` | Makes the cookie first-party so login works in Safari and iPhones. Without it use `COOKIE_SAMESITE=none` (Chrome and Firefox only). |
-| CSRF | `SameSite=Lax` cookie plus a refusal of writes whose `Origin` is not in `CORS_ORIGINS` | The frontend sends no CSRF token and must not change |
+| Browser reach | One-line Vercel rewrite `/v1/*` to Render, with `VITE_API_BASE_URL=/v1` | Makes the cookie first-party so login works in Safari. Without it use `COOKIE_SAMESITE=none` (Chrome and Firefox only). |
+| CSRF | `SameSite=Lax` cookie plus refusal of writes whose `Origin` is not in `CORS_ORIGINS` | The frontend sends no CSRF token and must not change |
 | Passwords | argon2id; 8 to 128 characters with a letter and a digit | Matches the rule the frontend form shows |
 | Login errors | Unknown email and wrong password give the same 401 message and similar timing | No account enumeration |
-| Tutor profile row | Created on the first `PATCH /v1/me/tutor/profile`, not at sign-up | `tutor_profiles` requires qualifications, experience and a teaching mode that sign-up does not collect. The tutor dashboard returns 404 until then. |
-| Suspended accounts | May read, call `/auth/me` and log out. Every write is refused. | Frontend only shows a notice; the backend must enforce |
-| Admins | Created only with `scripts/create_admin.py`, run locally | Public sign-up must never create admins; Render's free plan has no shell |
-| Throttle | In-memory per instance: 5 failures per email and 20 per IP in 5 minutes | Enough for one Render instance; resets on restart |
-| Not built on purpose | Disputes (will return 403 until the rule is defined), admin account and enquiry lists, `needs_my_action`, `GET /me/reviews`, extra search-summary fields | Not in the database contract; the frontend works without them |
-| Who may close an Accepted enquiry | Either party (planned for Phase 4) | Product decision, frontend shows the button to both |
+| Emails | Lower-cased before lookup and insert | The database unique index is case-sensitive |
+| Tutor profile row | Created on the first `PATCH /v1/me/tutor/profile`, not at sign-up | Sign-up does not collect the required fields. The tutor dashboard returns 404 until then. |
+| Suspended accounts | May read and log out. Every write is refused. | Frontend only shows a notice; the backend must enforce |
+| Admins | Created only with `scripts/create_admin.py`, run locally | Public sign-up must never create admins |
+| Throttle | In-memory per instance: 5 failures per email and 20 per IP in 5 minutes | Enough for one Render instance |
+| Public calls | Run as `tutorlink_api` | The public functions are SECURITY DEFINER granted to `tutorlink_backend` |
+| Search paging | Repository wraps `search_tutors()` with ORDER BY, `LIMIT`, `OFFSET`; limit 1..100, offset 0..100000 | The function has no paging |
+| Response models | Allow-lists of fields | A column added later is never leaked by accident |
+| Strangers | Not a party to an enquiry, or not the owner of a student: 404, never 403 | Ids cannot be probed |
+| Enquiry actors | Only the tutor accepts or declines; only the parent withdraws a Pending enquiry; either party closes an Accepted one | The database checks transitions, not who asks |
+| Status updates | `UPDATE ... WHERE status = <expected>`; 409 if someone changed it first | No lost updates |
+| Not built on purpose | Disputes (403), admin account and enquiry lists, `needs_my_action`, `GET /me/reviews`, extra search-summary fields | Not in the database contract |
 | Approve and publish | Stay two calls, as the frontend does today | Matches `AdminDashboard` |
 
 ## Request flow (how auth works)
@@ -204,65 +224,25 @@ bigint ids sent as strings.
 4. Routes receive an `AuthenticatedUser` built from the database. Ids sent by the browser are never
    used as proof of identity.
 
-## Files added in Phase 2
+## Backend folder layout
 
-### Application code
-
-| File | What it does | Why it exists |
-|---|---|---|
-| `app/api/deps.py` | Request guards: `Conn` (database connection), `get_app_settings`, `verify_origin`, `optional_user`, `current_user`, and `require_role(*roles, write=False)`. | The single security boundary. Identity comes only from the session cookie, and every later router reuses these guards. |
-| `app/api/v1/auth.py` | The four auth endpoints. Sets and clears the session cookie (`HttpOnly`, `Path=/`, `SameSite`, `Secure` and a `__Host-` name when `COOKIE_SECURE=true`). Reads the client IP for the throttle. | Implements the `/auth/*` calls the frontend's `services.ts` expects. |
-| `app/core/security.py` | Password rule check, argon2id hash and verify (run off the event loop), rehash check, a dummy hash for unknown emails, the password-hash fingerprint, and creating and reading the signed session token. | All cryptography in one small, testable module. The fingerprint is what makes a password change end old sessions without a sessions table. |
-| `app/core/ratelimit.py` | `FailureThrottle`: counts failed logins in a sliding window, returns how long to wait, resets on success, and caps memory at 10,000 keys. | Slows password guessing without Redis. In memory, so it resets on restart. |
-| `app/core/serialization.py` | The `Id` type: accepts the integer from the database and serialises it as a string. | PostgreSQL ids are bigint; the frontend treats every id as a string. |
-| `app/repositories/users.py` | Parameterized SQL for `users`, `parent_profiles` and `tutor_profiles`: get user by email or id, insert user, insert parent profile, update password hash, get the caller's profile ids and contact preference. | Keeps all SQL out of the routes and services. Business rules stay in the database triggers. |
-| `app/schemas/auth.py` | `SignUpInput` (extra fields forbidden, role only parent or tutor, name, email, phone and password validation), `LoginInput`, and `SessionUser` (the only shape returned about a person; no email, phone or hash). | Validates input at the edge and guarantees private fields never leave the API. |
-| `app/services/auth_service.py` | `AuthenticatedUser`, `register` (one transaction; duplicate email gives a 409 with a field message), `login` (throttle, constant-effort check, rehash when parameters change), `user_from_session_cookie`, and `issue_session_token`. | The auth business flow, separate from HTTP. |
-| `scripts/create_admin.py` | Creates the first admin from a hidden password prompt. Run locally: `python -m scripts.create_admin --email ... --name "..."`. | Public sign-up cannot create admins and Render's free plan has no shell. |
-
-### Tests
-
-| File | What it covers |
-|---|---|
-| `tests/test_auth_flow.py` (16 tests) | The real FastAPI app with an in-memory fake of the users repository: register (parent and tutor), email normalising and duplicates, admin role blocked, clean validation messages, login success and failure, `me`, logout, password change ending sessions, deleted user, role guard and suspended writes, origin check, login throttle, `__Host-` cookie, refusing to start without a secret, `samesite=none` requires secure. |
-| `tests/unit/test_security.py` (7 tests) | Password rules, hashing and verification, token round trip, tampering, expiry, fingerprint, and the throttle. |
-
-These tests do **not** exercise the real SQL; that needs the integration tests planned for Phase 7.
-
-### Empty `__init__.py` files
-
-Added in `app/repositories`, `app/schemas`, `app/services`, `scripts`, `tests` and `tests/unit`. They
-make those folders importable Python packages. The one in `tests/` also lets `pytest` find the `app`
-package without setting `PYTHONPATH`. Do not delete them.
-
-## Files changed in Phase 2
-
-| File | Change | Why |
-|---|---|---|
-| `app/main.py` | `create_app(settings, connect_database=True)`; refuses to start without a valid `SESSION_SECRET`; stores settings and the two login throttles on `app.state`; version 0.2.0. | Auth needs the settings and throttles per request; `connect_database=False` lets tests run without a database. |
-| `app/api/router.py` | `/health` stays at the root; everything else is mounted under `/v1` with the origin check. | The frontend's base URL ends in `/v1`. |
-| `app/core/config.py` | New settings: `session_secret`, `session_max_age_days`, `cookie_secure`, `cookie_samesite`, login throttle limits. Computed cookie name and max age. Rejects `samesite=none` without `secure`. | Configure sessions and cookies per environment. |
-| `app/core/errors.py` | Added `AppError` (a deliberate, user-safe error with optional field messages and headers), a 429 entry, and cleanup of the "Value error, " prefix in field messages. SQLSTATE mapping is unchanged. | Lets services return readable errors in the frontend's `{error:{code,message,fields}}` envelope. |
-| `app/db/connection.py` | Added the `get_conn` dependency (one pooled connection per request). | Routes get a connection. Writes open their own transaction so they commit before the response. |
-| `requirements.txt` | Added `argon2-cffi`, `itsdangerous`, `httpx` (tests). | Password hashing, cookie signing, and the test client. |
-| `.env.example` | Added session, cookie and throttle variables; connect timeout default 10 seconds. | Neon pauses idle compute, so the first connection can be slow. |
-| `README.md`, `BACKEND_PROGRESS.md` | Rewritten for Phase 2. | Record progress and decisions. |
-
-Unchanged: `app/api/v1/health.py`, `tests/test_errors.py`. The existing error tests still pass.
-
-## Sessions in detail
-
-The session is a signed cookie holding the user id and a fingerprint of the user's password hash
-(`itsdangerous`, signed with `SESSION_SECRET`). Nothing is stored on the server and the database
-is not changed. On **every** request the user is re-loaded from `users`, so:
-
-- a suspended account, a changed role or a deleted user takes effect on the next request;
-- changing a password ends all of that user's sessions;
-- a Render restart or spin-down does not log anyone out.
-
-Trade-off: logout only deletes the cookie in that browser. A copied cookie stays valid until it
-expires (`SESSION_MAX_AGE_DAYS`, default 7). That is accepted for this project; a server-side store
-(for example Redis) would be needed for true revocation. Changing `SESSION_SECRET` logs everybody out.
+```
+backend/
+  app/
+    main.py                 create_app(), lifespan, handlers
+    core/                   config, errors, security, ratelimit, serialization
+    db/connection.py        async pool, get_conn
+    api/
+      router.py             /health at root, /v1 router with origin check
+      deps.py               Conn, verify_origin, optional_user, current_user, require_role
+      v1/                   health, auth, reference, discovery, parent, enquiries
+    schemas/                common, auth, reference, tutors, students, enquiries
+    repositories/           users, reference_data, public_tutors, students, enquiries
+    services/               auth_service, discovery_service, parent_service, enquiry_service
+  scripts/create_admin.py
+  tests/                    test_errors, test_auth_flow, test_discovery, test_parent_students,
+                            test_enquiries, support.py, unit/test_security
+```
 
 ## Deployment (Vercel + Render + Neon)
 
@@ -283,9 +263,9 @@ expires (`SESSION_MAX_AGE_DAYS`, default 7). That is accepted for this project; 
   Then set the frontend variable `VITE_API_BASE_URL=/v1`. Confirm login works in Safari.
   Without the rewrite, use `COOKIE_SAMESITE=none` (Chrome and Firefox only) and set
   `VITE_API_BASE_URL=https://YOUR-SERVICE.onrender.com/v1`.
-- **Neon:** use the pooled connection string. Idle compute pauses, so the first request after a
-  quiet period can be slow. PostgreSQL 18 is supported, so the v4 dump can be restored with
-  `pg_restore` version 18 or newer.
+- **Neon (not set up yet):** use the pooled connection string. Idle compute pauses, so the first
+  request after a quiet period can be slow. PostgreSQL 18 is supported, so the v4 dump can be
+  restored with `pg_restore` version 18 or newer.
 
 ## First admin
 
@@ -296,20 +276,20 @@ Public sign-up cannot create admins. From your own computer, with `.env` pointin
 ## Error contract
 
 Errors use `{"error":{"code":"...","message":"..."}}`, optionally with field-level `fields`.
-PostgreSQL errors are mapped by SQLSTATE without returning SQL, stack traces, or connection
-details. Ids always leave the API as strings. Public endpoints will never return 401, and a tutor
-who is unpublished, suspended or missing returns 404 (the frontend relies on both).
+PostgreSQL errors are mapped by SQLSTATE (including the custom `TL403` and `TL404`) without
+returning SQL, stack traces, or connection details; readable trigger rule messages are shown as
+written. Ids always leave the API as strings. Public endpoints never return 401, and an unpublished,
+suspended or missing tutor returns 404.
 
 ## Next steps
 
-1. Run database integration checks on a non-production Neon branch using the `tutorlink_api` role,
-   then verify registration, login, `/auth/me` and logout against the live API.
-2. Phase 3: `GET /v1/reference-data`, `GET /v1/reference-data/subjects`, `GET /v1/tutors/search`
-   (stable order, `limit` and `offset`), `GET /v1/tutors/{id}`.
-3. Then Phases 4 to 7 as listed in the progress table.
+1. Phase 4b, then Phases 5 to 7, all tested without a database.
+2. When Neon is ready: restore the database, create `tutorlink_api`, run `python -m pytest`, start
+   the API, create the admin, then register, log in, search, add a student and send an enquiry from
+   the frontend in API mode.
+3. Phase 7: integration tests against a Neon branch, `render.yaml`, final documentation.
 
 ## Database contract
 
-See `../database/db_descibe.txt` and `BACKEND_PROGRESS.md`. Do not modify the database
-schema/privileges. The tutor profile row is created by the first `PATCH /v1/me/tutor/profile`
-(later phase).
+See `database/db_descibe.txt` and `backend/BACKEND_PROGRESS.md`. Do not modify the database
+schema or privileges.

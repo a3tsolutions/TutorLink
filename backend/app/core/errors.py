@@ -71,6 +71,21 @@ def clean_validation_message(message: str) -> str:
     return message.removeprefix("Value error, ")
 
 
+def _rule_message(error: PsycopgError) -> str | None:
+    """The readable text of a business rule raised by one of OUR triggers (RAISE EXCEPTION ... check_violation).
+
+    The database description says these messages are written for people. A plain CHECK constraint failure also
+    uses 23514 but carries a constraint name and engine wording, so it keeps the generic message.
+    """
+    diag = getattr(error, "diag", None)
+    if getattr(diag, "constraint_name", None):
+        return None
+    text = getattr(diag, "message_primary", None)
+    if isinstance(text, str) and text.strip() and len(text) <= 300:
+        return text.strip()
+    return None
+
+
 def sqlstate_response(error: PsycopgError) -> JSONResponse:
     sqlstate = getattr(getattr(error, "diag", None), "sqlstate", None) or getattr(error, "sqlstate", None)
     mapped = SQLSTATE_RESPONSES.get(sqlstate)
@@ -82,6 +97,8 @@ def sqlstate_response(error: PsycopgError) -> JSONResponse:
         )
         return error_response(500, "internal", "An internal server error occurred.")
     status_code, code, message = mapped
+    if sqlstate == "23514":
+        message = _rule_message(error) or message
     if status_code >= 500:
         logger.error(
             "PostgreSQL operation failed (SQLSTATE %s)",
@@ -95,7 +112,9 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
         fields = {
-            ".".join(str(part) for part in error["loc"] if part != "body"): clean_validation_message(str(error["msg"]))
+            ".".join(str(part) for part in error["loc"] if part not in ("body", "query", "path")): clean_validation_message(
+                str(error["msg"])
+            )
             for error in exc.errors()
         }
         return error_response(422, "validation", "Request validation failed.", fields)
