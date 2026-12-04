@@ -148,7 +148,7 @@ export default function TutorDashboard() {
           <Metric label="Average rating" value={avg !== null ? avg.toFixed(1) : '—'} note={profile ? `${profile.review_count} public reviews` : 'Shown once your profile is published'} onClick={() => setTab('reviews')} />
         </div>
         <div className="grid gap-8 lg:grid-cols-2">
-          <Panel title="Before your profile can be published" sub="This list comes from the server and shows only what is still missing.">
+          <Panel title="Before your profile can be published" sub="This list shows The documents needed for verifying and publishing your profile.">
             <div className="rounded-xl border border-line bg-white p-5">
               {missing.length ? (
                 <ul className="divide-y divide-line">

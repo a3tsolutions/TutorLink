@@ -21,7 +21,7 @@ const ROWS: { label: string; render: (t: TutorModel) => React.ReactNode }[] = [
   { label: 'Classes', render: (t) => gradeRange(t.grades) },
   { label: 'Lessons', render: (t) => offers(t).map((m) => MODE_LABEL[m]).join(', ') },
   { label: 'Tutor’s home', render: (t) => t.home_locality_name ?? '—' },
-  { label: 'Areas', render: (t) => t.service_areas.map((l) => l.locality_name).join(', ') || '—' },
+  { label: 'Areas', render: (t) => t.service_areas.map((l) => l.locality_name).join(', ') || (t.offers_home_tuition ? '—' : 'Not applicable (no home tuition)') },
   { label: 'Available', render: (t) => daysSummary(t) },
   { label: 'Languages', render: (t) => t.languages.join(', ') },
   { label: 'Verification', render: (t) => (t.verified ? <VerifiedBadge small /> : 'In progress') },

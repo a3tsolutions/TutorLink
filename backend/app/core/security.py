@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import hmac
 import re
+import uuid
 from typing import NamedTuple
 
 from argon2 import PasswordHasher
@@ -76,6 +77,7 @@ def password_fingerprint(secret: str, password_hash: str) -> str:
 class SessionClaims(NamedTuple):
     user_id: int
     fingerprint: str
+    session_id: str | None
 
 
 def _serializer(secret: str) -> URLSafeTimedSerializer:
@@ -83,7 +85,7 @@ def _serializer(secret: str) -> URLSafeTimedSerializer:
 
 
 def create_session_token(secret: str, user_id: int, password_hash: str) -> str:
-    return _serializer(secret).dumps({"uid": int(user_id), "pf": password_fingerprint(secret, password_hash)})
+    return _serializer(secret).dumps({"uid": int(user_id), "pf": password_fingerprint(secret, password_hash), "sid": str(uuid.uuid4())})
 
 
 def read_session_token(secret: str, token: str | None, max_age_seconds: int) -> SessionClaims | None:
@@ -99,7 +101,10 @@ def read_session_token(secret: str, token: str | None, max_age_seconds: int) -> 
     uid, fingerprint = data.get("uid"), data.get("pf")
     if not isinstance(uid, int) or isinstance(uid, bool) or not isinstance(fingerprint, str):
         return None
-    return SessionClaims(user_id=uid, fingerprint=fingerprint)
+    sid = data.get("sid")
+    if sid is not None and not isinstance(sid, str):
+        return None
+    return SessionClaims(user_id=uid, fingerprint=fingerprint, session_id=sid)
 
 
 def fingerprint_matches(secret: str, password_hash: str, claimed: str) -> bool:

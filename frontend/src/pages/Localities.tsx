@@ -57,7 +57,7 @@ export default function Localities() {
   return (
     <div className="container-page py-10">
       <h1 className="display text-4xl sm:text-5xl">Tutors by neighbourhood</h1>
-      <p className="mt-2 max-w-2xl">Home tutors who travel to each part of {BRAND.pilotArea}.{!apiIsLive && ' Counts come from sample profiles, not live market data.'}</p>
+      <p className="mt-2 max-w-2xl">Home tutors who travel to each part of {BRAND.serviceArea}.{!apiIsLive && ' Counts come from sample profiles, not live market data.'}</p>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)]">
         <nav aria-label="Neighbourhoods" className="min-w-0">

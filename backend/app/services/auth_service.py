@@ -3,6 +3,7 @@
 Identity always comes from the verified session cookie; this module never trusts an id sent by the browser.
 """
 from dataclasses import dataclass
+from uuid import UUID, NAMESPACE_URL, uuid5
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -10,7 +11,7 @@ from psycopg.errors import UniqueViolation
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.ratelimit import FailureThrottle
+from app.core.ratelimit import raise_limited
 from app.core.security import (
     create_session_token,
     fingerprint_matches,
@@ -19,7 +20,9 @@ from app.core.security import (
     read_session_token,
     verify_password_async,
 )
+from app.repositories import security_state
 from app.repositories import users
+from app.repositories import rate_limits
 from app.schemas.auth import LoginInput, SessionUser, SignUpInput
 
 INVALID_LOGIN_MESSAGE = "Incorrect email or password."
@@ -65,12 +68,13 @@ def _build_user(user: dict[str, Any], profile: dict[str, Any]) -> AuthenticatedU
     )
 
 
-async def register(conn: AsyncConnection, payload: SignUpInput) -> tuple[AuthenticatedUser, str]:
+async def register(conn: AsyncConnection, payload: SignUpInput) -> tuple[AuthenticatedUser | None, str | None]:
     """Creates the account (and, for a parent, the parent profile) in one transaction.
 
     A tutor's profile is created later, on the first profile save, because tutor_profiles requires
     qualifications, experience and a teaching mode that sign-up does not collect.
-    Returns the new user and their password hash (needed to issue the session cookie).
+    Returns the new user and their password hash. Duplicate addresses return `(None, None)` so the public endpoint
+    can preserve a uniform signup response.
     """
     password_hash = await hash_password_async(payload.password)
     try:
@@ -84,11 +88,9 @@ async def register(conn: AsyncConnection, payload: SignUpInput) -> tuple[Authent
                 role=payload.role,
             )
             parent_profile_id = await users.insert_parent_profile(conn, user_id) if payload.role == "parent" else None
-    except UniqueViolation as exc:
+    except UniqueViolation:
         # Within this transaction the only unique key a new user can collide on is the email address.
-        raise AppError(
-            409, "duplicate", "That email is already registered.", {"email": "An account with this email already exists."}
-        ) from exc
+        return None, None
     user = AuthenticatedUser(
         user_id=user_id,
         full_name=payload.full_name,
@@ -106,28 +108,45 @@ async def login(
     payload: LoginInput,
     *,
     client_ip: str,
-    by_email: FailureThrottle,
-    by_ip: FailureThrottle,
+    settings: Settings,
 ) -> tuple[AuthenticatedUser, str]:
-    email_key, ip_key = payload.email, client_ip
-    wait = max(filter(None, (by_email.retry_after(email_key), by_ip.retry_after(ip_key))), default=None)
+    wait = max(
+        filter(
+            None,
+            (
+                await rate_limits.retry_after(
+                    conn, secret=settings.session_secret, scope="login_email", value=payload.email,
+                    maximum=settings.login_max_attempts_per_email, window_seconds=settings.login_window_seconds,
+                ),
+                await rate_limits.retry_after(
+                    conn, secret=settings.session_secret, scope="login_ip", value=client_ip,
+                    maximum=settings.login_max_attempts_per_ip, window_seconds=settings.login_window_seconds,
+                ),
+            ),
+        ),
+        default=None,
+    )
     if wait is not None:
-        raise AppError(
-            429,
-            "rate_limited",
-            "Too many login attempts. Please wait a few minutes and try again.",
-            headers={"Retry-After": str(wait)},
-        )
+        raise_limited(wait)
 
     user = await users.get_user_by_email(conn, payload.email)
     stored_hash = user["password_hash"] if user else None
     password_ok = await verify_password_async(stored_hash, payload.password)
     if user is None or not password_ok:
-        by_email.record_failure(email_key)
-        by_ip.record_failure(ip_key)
+        async with conn.transaction():
+            email_wait = await rate_limits.record_failure(
+                conn, secret=settings.session_secret, scope="login_email", value=payload.email,
+                window_seconds=settings.login_window_seconds, maximum=settings.login_max_attempts_per_email,
+            )
+            ip_wait = await rate_limits.record_failure(
+                conn, secret=settings.session_secret, scope="login_ip", value=client_ip,
+                window_seconds=settings.login_window_seconds, maximum=settings.login_max_attempts_per_ip,
+            )
+        if email_wait is not None or ip_wait is not None:
+            raise_limited(max(filter(None, (email_wait, ip_wait))))
         raise AppError(401, "unauthenticated", INVALID_LOGIN_MESSAGE)
 
-    by_email.reset(email_key)
+    await rate_limits.reset(conn, secret=settings.session_secret, scope="login_email", value=payload.email)
     if password_needs_rehash(user["password_hash"]):
         user_hash = await hash_password_async(payload.password)
         await users.update_password_hash(conn, user["user_id"], user_hash)
@@ -145,6 +164,12 @@ async def user_from_session_cookie(
         return None
     user = await users.get_user_by_id(conn, claims.user_id)
     if user is None or not fingerprint_matches(settings.session_secret, user["password_hash"], claims.fingerprint):
+        return None
+    try:
+        sid = UUID(claims.session_id) if claims.session_id else uuid5(NAMESPACE_URL, cookie_value)
+    except ValueError:
+        return None
+    if not await security_state.ensure_session(conn, session_id=sid, token=cookie_value, user_id=user["user_id"], max_age_seconds=settings.session_max_age_seconds):
         return None
     profile = await users.get_profile_ids(conn, user["user_id"])
     return _build_user(user, profile)

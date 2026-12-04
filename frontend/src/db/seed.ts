@@ -275,7 +275,16 @@ export function buildSeed(): DB {
   function interaction(enquiry_id: number, type: 'TRIAL_LESSON' | 'ONGOING_TUITION', status: string, reporter: number, confirmer: number | null, daysAgo: number, dispute: 'None' | 'Disputed' | 'Resolved' = 'None') {
     const interaction_id = inter++
     db.tuition_interactions.push({ interaction_id, enquiry_id, interaction_type: type, interaction_status: status as never, reported_by_user_id: reporter, reported_at: ago(daysAgo),
-      confirmed_by_user_id: confirmer, confirmed_at: confirmer ? ago(daysAgo - 1) : null, dispute_status: dispute })
+      confirmed_by_user_id: confirmer, confirmed_at: confirmer ? ago(daysAgo - 1) : null, dispute_status: dispute,
+      trial_scheduled_at: type === 'TRIAL_LESSON' ? ago(daysAgo - 1) : null,
+      trial_schedule_proposed_by_user_id: type === 'TRIAL_LESSON' ? reporter : null,
+      trial_schedule_confirmed_by_user_id: type === 'TRIAL_LESSON' ? confirmer : null,
+      trial_schedule_confirmed_at: type === 'TRIAL_LESSON' && confirmer ? ago(daysAgo - 1) : null,
+      trial_outcome: type === 'TRIAL_LESSON' && confirmer && ['Completed', 'Cancelled', 'Not Held'].includes(status) ? status as 'Completed' | 'Cancelled' | 'Not Held' : null,
+      trial_outcome_proposed: type === 'TRIAL_LESSON' && confirmer && ['Completed', 'Cancelled', 'Not Held'].includes(status) ? status as 'Completed' | 'Cancelled' | 'Not Held' : null,
+      trial_outcome_proposed_by_user_id: type === 'TRIAL_LESSON' && confirmer && ['Completed', 'Cancelled', 'Not Held'].includes(status) ? reporter : null,
+      trial_outcome_confirmer_user_id: type === 'TRIAL_LESSON' && confirmer && ['Completed', 'Cancelled', 'Not Held'].includes(status) ? confirmer : null,
+      trial_outcome_confirmed_at: type === 'TRIAL_LESSON' && confirmer && ['Completed', 'Cancelled', 'Not Held'].includes(status) ? ago(daysAgo - 1) : null })
     return interaction_id
   }
   function review(interaction_id: number, pp: number, tutorName: string, rating: number, text: string, daysAgo: number) {

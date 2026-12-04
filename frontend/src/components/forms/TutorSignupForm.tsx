@@ -127,7 +127,9 @@ export function TutorSignupForm() {
         key: 'account', label: 'Create your account',
         run: () => {
           const input = { full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone.trim() || undefined, password: v.password, role: 'tutor' as const }
-          return apiIsLive ? auth.register(input) : api.auth.signUp(input)
+          return apiIsLive
+            ? auth.register(input).then(() => auth.login({ email: input.email, password: input.password }))
+            : api.auth.signUp(input)
         },
       })
     }

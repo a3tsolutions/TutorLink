@@ -1,5 +1,39 @@
+# Environment and secrets
 .env
+.env.*
+!.env.example
+
+# Python environment
 .venv/
+venv/
+
+# Python cache
 __pycache__/
+*.py[cod]
+
+# Testing
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
+.coverage.*
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local databases and backups
+*.db
+*.sqlite3
+*.dump
+*.backup
+
+# IDE
+.vscode/
+.idea/
+
+# Documentation
+*.md
+!REAME.md

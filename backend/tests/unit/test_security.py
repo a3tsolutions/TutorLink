@@ -1,6 +1,6 @@
 import time
 
-from app.core.ratelimit import FailureThrottle
+from app.core.ratelimit import key_hash
 from app.core.security import (
     create_session_token,
     fingerprint_matches,
@@ -59,23 +59,11 @@ def test_fingerprint_depends_on_secret_and_hash() -> None:
     assert password_fingerprint(SECRET, "h1") != password_fingerprint(SECRET, "h2")
 
 
-def test_throttle_blocks_and_recovers() -> None:
-    now = [1000.0]
-    throttle = FailureThrottle(3, 60, clock=lambda: now[0])
-    assert throttle.retry_after("a") is None
-    for _ in range(3):
-        throttle.record_failure("a")
-    wait = throttle.retry_after("a")
-    assert wait is not None and 1 <= wait <= 61
-    assert throttle.retry_after("b") is None  # other keys unaffected
-    now[0] += 61
-    assert throttle.retry_after("a") is None  # window passed
-
-
-def test_throttle_reset_and_capacity() -> None:
-    throttle = FailureThrottle(2, 60)
-    throttle.record_failure("a")
-    throttle.record_failure("a")
-    assert throttle.retry_after("a") is not None
-    throttle.reset("a")
-    assert throttle.retry_after("a") is None
+def test_rate_limit_key_hash_is_keyed_and_scope_separated() -> None:
+    email_hash = key_hash(SECRET, "login_email", "person@example.test")
+    assert len(email_hash) == 32
+    assert email_hash == key_hash(SECRET, "login_email", "person@example.test")
+    assert email_hash != key_hash(SECRET, "login_email", "other@example.test")
+    assert email_hash != key_hash(SECRET, "login_ip", "person@example.test")
+    assert email_hash != key_hash("z" * 40, "login_email", "person@example.test")
+    assert b"person@example.test" not in email_hash

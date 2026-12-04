@@ -3,7 +3,7 @@
  * the dashboard data only when the change worked; a failed change keeps what the person typed so they can fix it and retry.
  * No demo-store imports: rules are enforced by the API (demo adapter or backend) and its message is shown on failure.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { AlertTriangle, CalendarPlus, FileCheck2, Plus, Trash2 } from 'lucide-react'
 import { apiIsLive, hhmm, toNumber, type EducationLevel, type FeeUnit, type Id, type TeachingMode, type TutorDashboard, type TutorProfileForEdit, type TutorProfilePatch } from '../../api'
 import { DAYS, DAY_NAMES } from '../../data/discovery'
@@ -13,14 +13,13 @@ import type { ReferenceLookups } from '../../data/useReferenceData'
 import { FEE_UNIT_LABEL } from '../../db/queries'
 import { MODES, MODE_FLAG, MODE_LABEL } from '../../db/rules'
 import { useReportUnsaved } from '../../data/unsavedChanges'
-import { photoUrlProblem } from '../../lib/photoUrl'
 import { useClientState } from '../../state/ClientState'
 import { formatDate, formatINR, timeLabel } from '../../lib/format'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { ChipGroup, SelectField, TextArea, TextField, type Opt } from '../ui/Field'
 import { ModeIcon } from '../ui/Mode'
-import { StatusPill } from '../ui/misc'
+import { Avatar, StatusPill } from '../ui/misc'
 
 interface EditorProps { edit: TutorProfileForEdit; L: ReferenceLookups; run: RunAction }
 
@@ -28,8 +27,12 @@ interface EditorProps { edit: TutorProfileForEdit; L: ReferenceLookups; run: Run
 export function ProfileForm({ edit, L, run }: EditorProps) {
   const { notify } = useClientState()
   const [busy, setBusy] = useState(false)
+  const photoInput = useRef<HTMLInputElement>(null)
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [confirmPhotoRemoval, setConfirmPhotoRemoval] = useState(false)
   const [v, setV] = useState(() => ({
-    bio: edit.bio ?? '', qualifications_summary: edit.qualifications_summary, experience_years: String(toNumber(edit.experience_years) ?? 0), photo_url: edit.photo_url ?? '',
+    bio: edit.bio ?? '', qualifications_summary: edit.qualifications_summary, experience_years: String(toNumber(edit.experience_years) ?? 0),
     offers_home_tuition: edit.offers_home_tuition, offers_online_tuition: edit.offers_online_tuition, offers_tutor_home_tuition: edit.offers_tutor_home_tuition,
     home_locality_id: edit.home_locality_id as Id | null,
   }))
@@ -40,12 +43,10 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     const exp = Number(v.experience_years)
     const patch: TutorProfilePatch = {}
     const bio = v.bio.trim() || null
-    const photo = v.photo_url.trim() || null
     const home = v.offers_tutor_home_tuition ? v.home_locality_id : null
     if (bio !== ((edit.bio ?? '').trim() || null)) patch.bio = bio
     if (v.qualifications_summary.trim() !== edit.qualifications_summary) patch.qualifications_summary = v.qualifications_summary.trim()
     if (exp !== toNumber(edit.experience_years)) patch.experience_years = exp
-    if (photo !== (edit.photo_url ?? null)) patch.photo_url = photo
     if (v.offers_home_tuition !== edit.offers_home_tuition) patch.offers_home_tuition = v.offers_home_tuition
     if (v.offers_online_tuition !== edit.offers_online_tuition) patch.offers_online_tuition = v.offers_online_tuition
     if (v.offers_tutor_home_tuition !== edit.offers_tutor_home_tuition) patch.offers_tutor_home_tuition = v.offers_tutor_home_tuition
@@ -53,16 +54,12 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     return patch
   }
   // Typed edits are lost when the tab is left, so the dashboard asks first while this is true.
-  useReportUnsaved(Object.keys(changes()).length > 0)
+  useReportUnsaved(Object.keys(changes()).length > 0 || photoFile !== null)
 
   const save = async () => {
     const exp = Number(v.experience_years)
     if (v.experience_years.trim() === '' || !Number.isFinite(exp) || exp < 0) { notify('Enter years of experience (0 or more).', 'error'); return }
     const patch = changes()
-    // The address is untrusted text that other people's browsers will load, so a changed address must be a plain https:// address (lib/photoUrl.ts).
-    // An unchanged address is not in the patch, so an older saved value never blocks saving other fields.
-    const photoProblem = typeof patch.photo_url === 'string' ? photoUrlProblem(patch.photo_url) : null
-    if (photoProblem) { notify(photoProblem, 'error'); return }
     if (!Object.keys(patch).length) { notify('Nothing to save: no changes yet.', 'info'); return }
     if (v.offers_tutor_home_tuition && !v.home_locality_id) { notify('Choose the locality of your home, or turn off “At tutor’s home”.', 'error'); return }
     setBusy(true)
@@ -73,6 +70,29 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     else notify('Profile saved.', 'success')
   }
 
+  const uploadPhoto = async () => {
+    if (!photoFile) { notify('Choose a JPEG or PNG image first.', 'info'); return }
+    if (photoFile.size > 2_000_000) { notify('Choose an image no larger than 2 MB.', 'error'); return }
+    setPhotoBusy(true)
+    const result = await run((api) => api.tutor.uploadProfilePhoto(photoFile))
+    setPhotoBusy(false)
+    if (!result.ok || !apiIsLive) return
+    setPhotoFile(null)
+    if (photoInput.current) photoInput.current.value = ''
+    notify(result.value.cleanup_pending ? 'Photo updated. The previous stored photo still needs cleanup.' : 'Profile photo updated.', result.value.cleanup_pending ? 'info' : 'success')
+  }
+
+  const removePhoto = async () => {
+    setPhotoBusy(true)
+    const result = await run((api) => api.tutor.deleteProfilePhoto())
+    setPhotoBusy(false)
+    if (!result.ok) return false
+    setPhotoFile(null)
+    setConfirmPhotoRemoval(false)
+    notify(result.value.cleanup_pending ? 'Photo removed from your profile, but its stored file still needs cleanup.' : 'Profile photo removed.', result.value.cleanup_pending ? 'info' : 'success')
+    return true
+  }
+
   return (
     <div className="space-y-4 rounded-xl border border-line bg-white p-5">
       {wasPublished && <p className="flex items-start gap-2 rounded-lg bg-amber/10 p-3 text-sm text-amber-ink"><AlertTriangle className="mt-0.5 size-4 shrink-0" />Saving changes here sends your published profile back to review.</p>}
@@ -80,8 +100,24 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
       <TextField label="Qualifications summary" required value={v.qualifications_summary} onChange={(e) => setV({ ...v, qualifications_summary: e.target.value })} />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Years of experience" type="number" step="0.5" min={0} value={v.experience_years} onChange={(e) => setV({ ...v, experience_years: e.target.value })} />
-        <TextField label="Photo URL" hint="Optional. Must start with https://. Initials are shown if empty." value={v.photo_url} onChange={(e) => setV({ ...v, photo_url: e.target.value })} />
       </div>
+      <section className="rounded-xl border border-line p-4" aria-label="Profile photo">
+        <div className="flex items-center gap-3">
+          <Avatar name="Your profile" size={64} src={edit.photo_url} />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-forest-deep">Profile photo</p>
+            {apiIsLive ? <>
+              <input ref={photoInput} aria-label="Choose profile photo" type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(event) => setPhotoFile(event.target.files?.[0] ?? null)} />
+              <p className="mt-1 text-xs">JPEG or PNG, up to 2 MB. Uploading replaces your current photo.</p>
+              {photoFile && <p className="mt-1 text-xs">Selected: {photoFile.name}</p>}
+            </> : <p className="text-xs">Photo upload is available when connected to the TutorLink API.</p>}
+          </div>
+        </div>
+        {apiIsLive && <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" loading={photoBusy} disabled={photoBusy} onClick={() => photoFile ? void uploadPhoto() : photoInput.current?.click()}>{photoFile ? 'Upload selected photo' : edit.photo_url ? 'Replace photo' : 'Upload photo'}</Button>
+          {edit.photo_url && <Button size="sm" variant="secondary" disabled={photoBusy} onClick={() => setConfirmPhotoRemoval(true)}>Remove photo</Button>}
+        </div>}
+      </section>
       <div className="flex flex-wrap gap-2">
         {MODES.map((m) => {
           const k = MODE_FLAG[m]
@@ -100,6 +136,9 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
         </div>
       )}
       <Button loading={busy} onClick={() => void save()}>Save profile</Button>
+      <ConfirmDialog open={confirmPhotoRemoval} title="Remove your profile photo?" confirm="Remove photo" tone="danger" onClose={() => setConfirmPhotoRemoval(false)} onConfirm={removePhoto}>
+        Your photo will be removed from your profile. Legacy external URLs are not deleted from their host.
+      </ConfirmDialog>
     </div>
   )
 }
@@ -335,14 +374,9 @@ export function AvailabilityManager({ edit, run }: Pick<EditorProps, 'edit' | 'r
 // ---------- verification documents ----------
 export function Documents({ dash, run }: { dash: TutorDashboard; run: RunAction }) {
   const [refs, setRefs] = useState<Record<'identity' | 'qualification', string>>({ identity: '', qualification: '' })
+  const [files, setFiles] = useState<Record<'identity' | 'qualification', File | null>>({ identity: null, qualification: null })
   const [busy, setBusy] = useState<'identity' | 'qualification' | null>(null)
-  useReportUnsaved(refs.identity.trim() !== '' || refs.qualification.trim() !== '')
-  const submit = async (type: 'identity' | 'qualification') => {
-    setBusy(type)
-    const r = await run((api) => api.tutor.submitVerification({ verification_type: type, document_reference: refs[type].trim() }), 'Document submitted for review.')
-    setBusy(null)
-    if (r.ok) setRefs({ ...refs, [type]: '' })
-  }
+  useReportUnsaved(refs.identity.trim() !== '' || refs.qualification.trim() !== '' || !!files.identity || !!files.qualification)
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {(['identity', 'qualification'] as const).map((type) => {
@@ -359,8 +393,28 @@ export function Documents({ dash, run }: { dash: TutorDashboard; run: RunAction 
             </p>
             {canUpload && (
               <div className="mt-4 space-y-2">
-                <TextField label="Document reference" hint="File upload is not part of the current API contract. Enter the reference of your document, for example a file name." value={refs[type]} onChange={(e) => setRefs({ ...refs, [type]: e.target.value })} placeholder={`${type}-document.pdf`} />
-                <Button size="sm" loading={busy === type} disabled={!refs[type].trim()} onClick={() => void submit(type)}>Submit for checking</Button>
+                {apiIsLive ? <>
+                  <label className="label" htmlFor={`verification-${type}`}>Choose a PDF, JPG or PNG file</label>
+                  <input key={files[type]?.name ?? 'empty'} id={`verification-${type}`} className="input" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(e) => setFiles({ ...files, [type]: e.currentTarget.files?.[0] ?? null })} />
+                  <p className="text-xs">Maximum size: 3 MB. Your file is stored privately and only the review team can view it.</p>
+                  {files[type] && <p className="text-sm" aria-live="polite">Selected: {files[type]!.name}</p>}
+                  <Button size="sm" loading={busy === type} disabled={!files[type] || files[type]!.size > 3_000_000} onClick={async () => {
+                    const file = files[type]
+                    if (!file) return
+                    setBusy(type)
+                    const r = await run((api) => api.tutor.uploadVerification(type, file), 'Document submitted for review.')
+                    setBusy(null)
+                    if (r.ok) setFiles({ ...files, [type]: null })
+                  }}>Upload for review</Button>
+                </> : <>
+                  <TextField label="Document reference" hint="Demo mode accepts a document reference. File uploads are available in API mode." value={refs[type]} onChange={(e) => setRefs({ ...refs, [type]: e.target.value })} placeholder={`${type}-document.pdf`} />
+                  <Button size="sm" loading={busy === type} disabled={!refs[type].trim()} onClick={async () => {
+                    setBusy(type)
+                    const r = await run((api) => api.tutor.submitVerification({ verification_type: type, document_reference: refs[type].trim() }), 'Document submitted for review.')
+                    setBusy(null)
+                    if (r.ok) setRefs({ ...refs, [type]: '' })
+                  }}>Submit for checking</Button>
+                </>}
               </div>
             )}
           </section>

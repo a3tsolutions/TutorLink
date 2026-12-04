@@ -92,8 +92,9 @@ export interface TutorSearchSummary {
   /** Distinct weekdays (1 = Monday .. 7 = Sunday) with at least one active slot. */
   available_days?: number[]
   /**
-   * Latest verification status per document. The verified badge is shown only when BOTH are 'approved'.
-   * Never infer these from profile_status; when absent the badge stays hidden.
+   * Verification status per document. The verified badge is shown only when BOTH are 'approved'.
+   * The backend sends 'approved' for both on every public (published) tutor, because the database cannot publish a tutor
+   * otherwise. When absent the badge stays hidden.
    */
   identity_status?: VerificationStatus | null
   qualification_status?: VerificationStatus | null
@@ -156,6 +157,7 @@ export interface SessionUser {
 }
 export interface SignUpInput { full_name: string; email: string; phone?: string; password: string; role: SignupRole }
 export interface LoginInput { email: string; password: string }
+export interface MessageResponse { message: string }
 
 // ---------- parent: list_parent_students() ----------
 export interface StudentRow {
@@ -170,7 +172,7 @@ export interface StudentRow {
   required_subjects: string[]
 }
 export interface StudentInput { student_name?: string | null; board_id: Id; grade_id: Id; required_subject_ids: Id[] }
-/** PROPOSED endpoint GET /me/reviews: reviews the signed-in parent wrote (hidden ones included, as in get_enquiry_thread). */
+/** GET /me/reviews: reviews the signed-in parent wrote (hidden ones included, as in get_enquiry_thread). */
 export interface MyReviewRow { review_id: Id; tutor_id: Id; tutor_name: string; rating: number; review_text: string | null; moderation_status: ReviewVisibility; created_at: string }
 
 // ---------- enquiries: list_my_enquiries() and get_enquiry_thread() ----------
@@ -219,7 +221,13 @@ export interface ThreadEnquiry {
 }
 export interface ThreadResponse { response_id: Id; responder_user_id: Id; responder_name: string; response_type: ResponseType; response_text: string | null; created_at: string }
 export interface ThreadCancellation { cancellation_request_id: Id; requested_by_user_id: Id; status: CancellationStatus; reason: string | null; requested_at: string; responded_by_user_id: Id | null; responded_at: string | null }
-export interface ThreadInteraction { interaction_id: Id; interaction_type: InteractionType; interaction_status: InteractionStatus; reported_by_user_id: Id; reported_at: string; confirmed_by_user_id: Id | null; confirmed_at: string | null; dispute_status: DisputeStatus }
+export interface ThreadInteraction {
+  interaction_id: Id; interaction_type: InteractionType; interaction_status: InteractionStatus; reported_by_user_id: Id; reported_at: string
+  confirmed_by_user_id: Id | null; confirmed_at: string | null; dispute_status: DisputeStatus
+  trial_scheduled_at: string | null; trial_schedule_proposed_by_user_id: Id | null; trial_schedule_confirmed_by_user_id: Id | null; trial_schedule_confirmed_at: string | null
+  trial_outcome: 'Completed' | 'Cancelled' | 'Not Held' | null; trial_outcome_proposed: 'Completed' | 'Cancelled' | 'Not Held' | null
+  trial_outcome_proposed_by_user_id: Id | null; trial_outcome_confirmer_user_id: Id | null; trial_outcome_confirmed_at: string | null
+}
 /** Hidden reviews are returned only to the parent who wrote them. */
 export interface ThreadReview { review_id: Id; interaction_id: Id; rating: number; review_text: string | null; moderation_status: ReviewVisibility; created_at: string }
 export interface EnquiryThread {
@@ -276,7 +284,8 @@ export interface TutorProfileForEdit {
  */
 export const REVIEW_TRIGGER_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'home_locality_id'] as const
 export type ReviewTriggerField = (typeof REVIEW_TRIGGER_FIELDS)[number]
-export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, ReviewTriggerField>>
+export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, Exclude<ReviewTriggerField, 'photo_url'>>>
+export interface ProfilePhotoResult { photo_url: string | null; cleanup_pending: boolean }
 
 /** add_tutor_offerings / remove_tutor_offerings(tutor_id, board_id, from_grade_id, to_grade_id, subject_ids) */
 export interface OfferingChange { board_id: Id; from_grade_id: Id; to_grade_id: Id; subject_ids: Id[] }
@@ -316,4 +325,54 @@ export interface AdminReviewRow {
   last_reason: string | null
 }
 export interface AdminReviewQuery { moderation_status?: ReviewVisibility | null; limit?: number; offset?: number }
+export interface AdminTrialPairCount { distinct_parent_tutor_pairs: number }
+export interface AdminTutorTrialPair { tutor_id: Id; tutor_name: string; distinct_parent_tutor_pairs: number }
+/** GET /admin/accounts. Never carries email, phone or password data. */
+export interface AdminAccountRow { user_id: Id; full_name: string; role: Role; account_status: AccountStatus; created_at: string }
+export interface AdminAccountQuery { role?: Role | null; account_status?: AccountStatus | null; limit?: number; offset?: number }
+/** GET /admin/enquiries: an overview only, with no message text, student name or contact details. */
+export interface AdminEnquiryRow {
+  enquiry_id: Id
+  status: EnquiryStatus
+  created_at: string
+  updated_at: string
+  tutor_id: Id
+  tutor_name: string
+  parent_name: string
+  subjects: string[]
+  pending_cancellation: boolean
+}
+export interface AdminEnquiryQuery { status?: EnquiryStatus | null; limit?: number; offset?: number }
+/** GET /admin/disputes: lessons whose dispute_status is Disputed or Resolved. Read-only: no action resolves a dispute. */
+export interface AdminDisputeRow {
+  interaction_id: Id
+  enquiry_id: Id
+  interaction_type: InteractionType
+  interaction_status: InteractionStatus
+  dispute_status: Exclude<DisputeStatus, 'None'>
+  tutor_id: Id
+  tutor_name: string
+  parent_name: string
+  reported_at: string
+  confirmed_at: string | null
+}
+export interface AdminDisputeQuery { dispute_status?: Exclude<DisputeStatus, 'None'>; limit?: number; offset?: number }
+export type DisputeCaseStatus = 'Open' | 'Awaiting other party' | 'Under admin review' | 'Resolved' | 'Closed' | 'Withdrawn'
+export type DisputeReason = 'safety' | 'harassment' | 'lesson_concern' | 'miscommunication' | 'scheduling' | 'other'
+export type DisputeOutcome = 'resolved_no_violation' | 'resolved_warning_issued' | 'resolved_account_action_taken' | 'closed_insufficient_information' | 'withdrawn'
+export interface DisputeEvidence { dispute_evidence_id: Id; added_by_user_id: Id; label: string; reference: string; created_at: string }
+export interface DisputeResponse { responder_user_id: Id; responder_name: string; response_text: string; created_at: string }
+export interface DisputeAppeal { dispute_appeal_id: Id; appellant_user_id: Id; appellant_name: string; reason: string; created_at: string }
+export interface DisputeDecision { dispute_decision_id: Id; appeal_id: Id | null; reviewer_user_id: Id; reviewer_name: string; outcome: DisputeOutcome; reason: string; decided_at: string }
+export interface DisputeCase {
+  dispute_id: Id; enquiry_id: Id; interaction_id: Id | null
+  parent_user_id: Id; parent_name: string; tutor_user_id: Id; tutor_name: string
+  reporter_user_id: Id; reporter_name: string; reason: DisputeReason; description: string
+  incident_at: string; is_urgent_safety: boolean; status: DisputeCaseStatus
+  response_deadline: string; created_at: string; updated_at: string; withdrawn_at: string | null
+  responses: DisputeResponse[]; evidence: DisputeEvidence[]; appeal: DisputeAppeal | null; decisions: DisputeDecision[]
+}
+export interface DisputeEvidenceInput { reference: string; label: string }
+export interface CreateDisputeInput { interaction_id?: Id | null; reason: DisputeReason; description: string; incident_at: string; is_urgent_safety?: boolean; evidence?: DisputeEvidenceInput[] }
+export interface DisputePageQuery { status?: DisputeCaseStatus | null; limit?: number; offset?: number }
 export interface Page { limit?: number; offset?: number }

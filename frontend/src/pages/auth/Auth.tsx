@@ -1,20 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, GraduationCap, Info, Users } from 'lucide-react'
 import { LogoMark } from '../../components/branding/Logo'
 import { Button, ButtonLink } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/Field'
 import { Dialog } from '../../components/ui/Dialog'
 import type { Role } from '../../db/schema'
-import { apiIsLive, isApiError, userMessage } from '../../api'
+import { apiIsLive, httpApi, isApiError, userMessage } from '../../api'
 import { homeFor, useAuth } from '../../auth/AuthProvider'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function Shell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
-    <div className="container-page grid min-h-[calc(100vh-4rem)] place-items-center py-12">
-      <div className="card w-full max-w-md p-7 sm:p-9">
+    <div className="container-page grid min-h-[calc(100svh-4rem)] place-items-center py-6 sm:py-8">
+      <div className="card w-full max-w-md p-6 sm:p-8">
         <LogoMark size={44} />
         <h1 className="display mt-4 text-3xl">{title}</h1>
         <p className="mt-1 text-sm">{sub}</p>
@@ -96,7 +96,7 @@ export function Login() {
       <form onSubmit={submit} noValidate className="space-y-4">
         <TextField label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={err.email} autoComplete="email" />
         <PasswordField value={pw} onChange={setPw} error={err.pw} autoComplete="current-password" />
-        {!apiIsLive && <div className="text-right"><button type="button" onClick={() => setForgot(true)} className="text-sm font-semibold text-forest underline">Forgot password?</button></div>}
+        <div className="text-right"><button type="button" onClick={() => setForgot(true)} className="text-sm font-semibold text-forest underline">Forgot password?</button></div>
         <Button type="submit" className="w-full" loading={busy}>{busy ? 'Logging in…' : 'Log in'}</Button>
         {formError && <p role="alert" className="text-sm font-semibold text-danger">{formError}</p>}
         {result && <NotConnected role={role} />}
@@ -109,7 +109,6 @@ export function Login() {
 
 export function Register() {
   const { register } = useAuth()
-  const nav = useNavigate()
   const [formError, setFormError] = useState('')
   const [role, setRole] = useState<'parent' | 'tutor'>('parent')
   const [v, setV] = useState({ name: '', email: '', pw: '', pw2: '' })
@@ -127,7 +126,7 @@ export function Register() {
     if (!apiIsLive) { setBusy(true); setTimeout(() => { setBusy(false); setResult(true); setV({ ...v, pw: '', pw2: '' }) }, 800); return }
     setBusy(true); setFormError('')
     register({ full_name: v.name.trim(), email: v.email.trim(), password: v.pw, role })
-      .then((u) => nav(u.role === 'tutor' ? '/become-a-tutor' : homeFor(u.role), { replace: true }))
+      .then(() => { setResult(true); setV({ ...v, pw: '', pw2: '' }) })
       .catch((e: unknown) => setFormError(userMessage(e)))
       .finally(() => setBusy(false))
   }
@@ -141,28 +140,69 @@ export function Register() {
         <PasswordField label="Confirm password" value={v.pw2} onChange={(pw2) => setV({ ...v, pw2 })} error={err.pw2} autoComplete="new-password" />
         <Button type="submit" className="w-full" loading={busy}>Create account</Button>
         {formError && <p role="alert" className="text-sm font-semibold text-danger">{formError}</p>}
-        {result && <NotConnected role={role} />}
+        {result && (apiIsLive ? <p role="status" className="rounded-lg border border-forest/30 bg-sage/40 p-3 text-sm">If this address can be registered, your account is ready. You can log in now. If verification email is configured, check your inbox.</p> : <NotConnected role={role} />)}
       </form>
       <p className="mt-6 text-center text-sm">Already have an account? <Link to="/login" className="font-bold text-forest underline">Log in</Link></p>
     </Shell>
   )
 }
 
+export function VerifyEmail() {
+  const [params] = useSearchParams()
+  const token = params.get('token') ?? new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
+  const [message, setMessage] = useState('Checking your verification link…')
+  useEffect(() => {
+    if (!apiIsLive || !token) { setMessage('This verification link is missing or unavailable. You can still log in.'); return }
+    httpApi.auth.verifyEmail(token).then((result) => setMessage(result.message)).catch((e: unknown) => setMessage(userMessage(e)))
+  }, [token])
+  return <Shell title="Email verification" sub="Your account remains available while verification is optional.">
+    <p role="status" className="text-sm">{message}</p>
+    <ButtonLink to="/login" className="mt-5">Continue to log in</ButtonLink>
+  </Shell>
+}
+
+export function ResetPassword() {
+  const [params] = useSearchParams()
+  const token = params.get('token') ?? new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
+  const [password, setPassword] = useState(''), [confirm, setConfirm] = useState('')
+  const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!token) return setError('This reset link is missing or unavailable.')
+    if (password !== confirm) return setError('Passwords do not match.')
+    if (password.length < 8 || !/\d/.test(password) || !/[a-zA-Z]/.test(password)) return setError('Use at least 8 characters with letters and a number.')
+    setError(''); setBusy(true)
+    httpApi.auth.completePasswordReset(token, password).then((result) => { setMessage(result.message); setPassword(''); setConfirm('') })
+      .catch((e: unknown) => setError(userMessage(e))).finally(() => setBusy(false))
+  }
+  return <Shell title="Choose a new password" sub="The reset link expires after 30 minutes and works once.">
+    {message ? <p role="status" className="text-sm">{message} <Link to="/login" className="font-bold text-forest underline">Log in</Link></p> :
+      <form onSubmit={submit} className="space-y-4">
+        <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" />
+        <PasswordField label="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+        {error && <p role="alert" className="text-sm font-semibold text-danger">{error}</p>}
+        <Button type="submit" loading={busy}>Update password</Button>
+      </form>}
+  </Shell>
+}
+
 function ForgotPassword({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [email, setEmail] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [sent, setSent] = useState(false)
-  const close = () => { onClose(); setSent(false); setErr('') }
+  const close = () => { onClose(); setSent(false); setErr(''); setEmail('') }
   return (
     <Dialog open={open} onClose={close} title="Reset your password">
       {sent ? (
         <div role="status" className="space-y-3 text-sm">
-          <p>In the live service, a reset link would be emailed to <strong>{email}</strong> if an account exists. This demo does not send emails.</p>
+          <p>If an account exists for <strong>{email}</strong>, a reset link has been sent.</p>
           <Button onClick={close}>Back to log in</Button>
         </div>
       ) : (
         <form noValidate className="space-y-4" onSubmit={(e) => {
           e.preventDefault()
           if (!EMAIL.test(email)) return setErr('Enter a valid email address.')
-          setErr(''); setBusy(true); setTimeout(() => { setBusy(false); setSent(true) }, 700)
+          setErr(''); setBusy(true)
+          if (apiIsLive) httpApi.auth.requestPasswordReset(email.trim()).then(() => setSent(true)).catch((e: unknown) => setErr(userMessage(e))).finally(() => setBusy(false))
+          else setTimeout(() => { setBusy(false); setSent(true) }, 700)
         }}>
           <p className="text-sm">Enter the email you registered with and we’ll send a reset link.</p>
           <TextField label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={err} autoComplete="email" />

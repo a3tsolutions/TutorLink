@@ -97,3 +97,34 @@ class SessionUser(BaseModel):
     parent_profile_id: Id | None = None
     tutor_id: Id | None = None
     preferred_contact_method: ContactMethod | None = None
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class EmailInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        return _clean_email(value)
+
+
+class TokenInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str
+
+
+class PasswordResetInput(TokenInput):
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, value: str) -> str:
+        problem = password_problem(value)
+        if problem:
+            raise ValueError(problem)
+        return value

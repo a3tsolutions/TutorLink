@@ -8,11 +8,10 @@ import { SafeImage, useReveal } from '../components/ui/misc'
 import { LogoMark } from '../components/branding/Logo'
 import { apiIsLive } from '../api'
 import { DEFAULT_FILTERS } from '../data/discovery'
-import { gradeRange, lowestFee, type TutorModel } from '../data/tutorModel'
+import type { TutorModel } from '../data/tutorModel'
 import { useReferenceData } from '../data/useReferenceData'
 import { useTutorSearch } from '../data/useTutorSearch'
 import { BRAND } from '../lib/brand'
-import { feeText } from '../lib/format'
 
 /** Home shows online-search tutors: online needs no locality, so one request covers the hero, featured tutors and board counts. */
 const ONLINE_FILTERS = { ...DEFAULT_FILTERS, mode: 'online' as const }
@@ -22,11 +21,10 @@ const HERO_IMG = 'https://images.unsplash.com/photo-1588072432836-e10032774350?a
 /** Hero composition: photo, a tutor card and an accepted enquiry, joined by an animated dashed "link". */
 function HeroVisual({ tutors }: { tutors: TutorModel[] | undefined }) {
   const t = tutors?.find((x) => x.avg_rating) ?? tutors?.[0]
-  const fee = t && lowestFee(t)
   const fallback = <div className="ruled grid h-full w-full place-items-center bg-sage/50"><LogoMark size={140} /></div>
   return (
     <div className="relative mx-auto w-full max-w-[520px] rise-2">
-      <div className="aspect-[4/5] overflow-hidden rounded-[28px_28px_28px_120px] bg-sage">
+      <div className="aspect-[4/5] overflow-hidden rounded-[40px_40px_40px_120px] sm:aspect-[4/3]">
         <SafeImage src={HERO_IMG} alt="A tutor helping a young student with schoolwork at home" className="h-full w-full object-cover" fallback={fallback} />
       </div>
       <svg className="pointer-events-none absolute inset-0 hidden h-full w-full sm:block" viewBox="0 0 520 650" aria-hidden>
@@ -34,23 +32,16 @@ function HeroVisual({ tutors }: { tutors: TutorModel[] | undefined }) {
       </svg>
       <div className="float absolute -left-3 top-8 hidden items-center gap-2 rounded-full border border-line bg-white px-3.5 py-2 text-sm font-bold text-forest-deep shadow-[var(--shadow-lift)] sm:flex">
         <span className="pulse-ring grid size-6 place-items-center rounded-full bg-forest text-ivory"><Check className="size-3.5" /></span>
-        Enquiry accepted
+        Learning journey started
       </div>
       {t && (
-        <Link to={`/tutors/${t.tutor_id}`} className="ruled rise-3 card-hover absolute -bottom-8 right-2 w-[80%] max-w-xs rounded-xl border border-line bg-ivory p-4 sm:-right-6" style={{ boxShadow: 'var(--shadow-lift)' }}>
-          <p className="text-xs font-bold text-amber-ink">Sample tutor in {t.service_areas[0]?.locality_name ?? 'Mumbai'}</p>
-          <p className="wrap-safe mt-1 font-serif text-xl text-forest-deep">{t.full_name}</p>
-          {t.hasSummary && <p className="wrap-safe text-sm">{t.subjects.map((s) => s.subject_name).join(' & ')} · {gradeRange(t.grades)}</p>}
-          <p className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-forest">
-            {fee && feeText(fee)}
-            {t.avg_rating && <span className="inline-flex items-center gap-1 text-xs"><Star className="size-3.5 fill-amber stroke-amber" />{t.avg_rating.toFixed(1)}</span>}
-          </p>
+        <Link to="/tutors" className=" rise-3 card-hover absolute -bottom-8 right-2 w-fit max-w-[calc(100%-1rem)] rounded-xl border border-line bg-ivory p-4 sm:-right-6" style={{ boxShadow: 'var(--shadow-lift)' }}>
+          <p className="font-serif text-xl text-forest-deep">Find a tutor that fits your child</p>
         </Link>
       )}
     </div>
   )
 }
-
 const STEPS = [
   { icon: Search, title: 'Tell us what your child needs', text: 'Board, class, subjects, and whether you want home or online lessons.' },
   { icon: ClipboardList, title: 'Compare published tutors', text: 'Every listed tutor has had their identity and qualification checked and their profile approved.' },
@@ -72,7 +63,7 @@ const FAQ = [
   ['What does “Verified” mean?', 'The tutor’s latest identity and qualification documents were approved by our team. It confirms documents only and is not a rating of teaching quality.'],
   ['How are reviews protected?', 'A review can only be written for a lesson that the tutor and parent both confirmed and that is not under dispute. Admins can hide reviews that break the rules, with a recorded reason.'],
   ['Can I cancel after a tutor accepts?', 'Yes. Send a cancellation request from the enquiry. It takes effect when the tutor confirms it, so neither side is surprised.'],
-  ['Which areas are covered?', `Home tuition is available in selected Mumbai and Thane neighbourhoods (the pilot starts in ${BRAND.pilotArea}). Choose your locality in search to see tutors who travel there. Online tutors teach anywhere.`],
+  ['Which areas are covered?', `Home tuition is available in selected Mumbai and Thane neighbourhoods. Choose your locality in search to see tutors who travel there. Online tutors teach anywhere.`],
 ]
 
 function Faq() {
@@ -106,12 +97,12 @@ export default function Home() {
       <section className="container-page grid items-center gap-14 pb-16 pt-10 lg:grid-cols-[1.1fr_1fr] lg:pt-16">
         <div className="rise">
           <p className="inline-flex items-center gap-2 rounded-full bg-sage/70 px-3 py-1 text-sm font-semibold text-forest">
-            <MapPin className="size-4" aria-hidden /> Now piloting in {BRAND.pilotArea}
+            <MapPin className="size-4" aria-hidden /> Now serving in {BRAND.serviceArea}
           </p>
           <h1 className="display mt-5 text-[2.75rem] leading-[1.02] sm:text-6xl lg:text-[4.6rem]">Great learning begins at home.</h1>
           <p className="mt-5 max-w-xl text-lg">{BRAND.name} links your family with a checked tutor for school and junior college classes (Standards 1–12), at your home, at the tutor’s home or online, at a time that suits you.</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <ButtonLink to="/tutors" size="lg">Find my tutor</ButtonLink>
+            <ButtonLink to="/tutors" size="lg">Find your child's tutor</ButtonLink>
             <ButtonLink to="/become-a-tutor" variant="secondary" size="lg">Teach with {BRAND.name}</ButtonLink>
           </div>
         </div>
@@ -232,10 +223,13 @@ export default function Home() {
       </section>
 
       <section id="faq" className="container-page scroll-mt-20 py-20">
-        <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
-          <h2 className="reveal display text-4xl">Questions parents ask</h2>
-          <div className="reveal"><Faq /></div>
-        </div>
+      <div className="reveal mx-auto w-full max-w-3xl">
+        <h2 className="display mb-8 text-center text-4xl">
+          Questions parents ask
+        </h2>
+
+        <Faq />
+      </div>
       </section>
     </div>
   )

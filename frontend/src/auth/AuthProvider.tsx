@@ -22,7 +22,7 @@ interface AuthValue {
   /** True after the backend rejected a request because the session ended. Cleared on next login. */
   sessionExpired: boolean
   login: (input: LoginInput) => Promise<SessionUser>
-  register: (input: SignUpInput) => Promise<SessionUser>
+  register: (input: SignUpInput) => Promise<void>
   logout: () => Promise<void>
   retry: () => void
 }
@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const accept = useCallback((u: SessionUser) => { setUser(u); setStatus('authenticated'); setSessionExpired(false); return u }, [])
   const login = useCallback(async (input: LoginInput) => accept(await httpApi.auth.login(input)), [accept])
-  const register = useCallback(async (input: SignUpInput) => accept(await httpApi.auth.signUp(input)), [accept])
+  const register = useCallback(async (input: SignUpInput) => { await httpApi.auth.signUp(input) }, [])
   // If logout fails (for example offline) the error propagates and the person stays signed in: no false success.
   const logout = useCallback(async () => { await httpApi.auth.logout(); setUser(null); setStatus('anonymous') }, [])
 

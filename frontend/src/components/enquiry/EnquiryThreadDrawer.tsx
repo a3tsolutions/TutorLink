@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Ban, CalendarCheck2, Check, CheckCheck, MessageSquare, Send, X } from 'lucide-react'
+import { Ban, CalendarCheck2, Check, CheckCheck, MessageSquare, Send, X } from 'lucide-react'
 import type { EnquiryStatus, Id, InteractionStatus, InteractionType } from '../../api'
 import { useApi } from '../../data/ApiProvider'
 import { cancelBlocker, confirmBlocker, reportBlocker, reviewBlocker, statusesFor } from '../../data/enquiryRules'
@@ -14,6 +14,7 @@ import { Dialog } from '../ui/Dialog'
 import { SelectField, TextArea } from '../ui/Field'
 import { LoadError, LoadingBlock } from '../ui/QueryState'
 import { Avatar, StarInput, Stars, StatusPill } from '../ui/misc'
+import { EnquiryDisputes } from './EnquiryDisputes'
 
 const TYPE_LABEL: Record<InteractionType, string> = { TRIAL_LESSON: 'Trial lesson', ONGOING_TUITION: 'Ongoing tuition' }
 const FLOW: EnquiryStatus[] = ['Pending', 'Accepted', 'Closed']
@@ -76,6 +77,8 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
   const [asking, setAsking] = useState(false)
   const [lessonType, setLessonType] = useState<InteractionType>('TRIAL_LESSON')
   const [lessonStatus, setLessonStatus] = useState<InteractionStatus>('Scheduled')
+  const [trialDateTime, setTrialDateTime] = useState('')
+  const [trialOutcomeChoice, setTrialOutcomeChoice] = useState<'Completed' | 'Cancelled' | 'Not Held'>('Completed')
   const [reviewing, setReviewing] = useState<Id | null>(null)
   // One change at a time: a second click while a request is running is ignored (the ref covers clicks before React re-renders).
   const [pending, setPending] = useState(false)
@@ -159,14 +162,16 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
           </ul>
           {active ? (
             <div className="mt-4 space-y-2">
-              <label className="sr-only" htmlFor="reply">Message</label>
-              <textarea id="reply" className="input min-h-20" placeholder={isTutor && e.status === 'Pending' ? 'Add a note with your reply (optional)…' : `Write to ${other}…`} value={msg} onChange={(ev) => setMsg(ev.target.value)} />
+              {(e.status === 'Accepted' || (isTutor && e.status === 'Pending')) ? <>
+                <label className="sr-only" htmlFor="reply">Message</label>
+                <textarea id="reply" className="input min-h-20" placeholder={isTutor && e.status === 'Pending' ? 'Add a note with your reply (optional)…' : `Write to ${other}…`} value={msg} onChange={(ev) => setMsg(ev.target.value)} />
+              </> : <p className="rounded-lg bg-ivory-dim px-3 py-2 text-sm">Waiting for {other} to accept. Messaging opens once the tutor accepts your enquiry.</p>}
               <div className="flex flex-wrap gap-2">
                 {isTutor && e.status === 'Pending' && <>
                   <Button size="sm" disabled={pending} onClick={() => void send('Accepted')}><Check className="size-4" />Accept</Button>
                   <Button size="sm" variant="danger" disabled={pending} onClick={() => ask('Decline this enquiry?', `${other} will see that you declined${msg.trim() ? ', with your note' : ''}. The enquiry will be closed to new messages.`, 'Decline enquiry', () => api.enquiries.respond(e.enquiry_id, 'Declined', msg), 'Enquiry declined.')}><X className="size-4" />Decline</Button>
                 </>}
-                <Button size="sm" variant="secondary" disabled={!msg.trim() || pending} onClick={() => void send('Message')}><Send className="size-4" />Send message</Button>
+                {e.status === 'Accepted' && <Button size="sm" variant="secondary" disabled={!msg.trim() || pending} onClick={() => void send('Message')}><Send className="size-4" />Send message</Button>}
                 {isParent && e.status === 'Pending' && <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask('Withdraw this enquiry?', 'The enquiry will be cancelled and closed to new messages.', 'Withdraw enquiry', () => api.enquiries.withdraw(e.enquiry_id), 'Enquiry withdrawn.')}>Withdraw enquiry</Button>}
               </div>
             </div>
@@ -203,7 +208,7 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" disabled={pending} onClick={() => setAsking(true)}>Request cancellation</Button>
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask('Mark the tuition as finished?', 'The enquiry will be closed. Lessons can still be reported and reviewed.', 'Mark finished', () => api.enquiries.close(e.enquiry_id), 'Enquiry closed. Lessons can still be reported and reviewed.', 'primary')}>Mark tuition finished</Button>
+                <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask('Close this enquiry?', 'This closes the enquiry. It does not mark a trial as completed.', 'Close enquiry', () => api.enquiries.close(e.enquiry_id), 'Enquiry closed.', 'primary')}>Close enquiry</Button>
               </div>
             ))}
           </section>
@@ -212,7 +217,7 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
         {(e.status === 'Accepted' || e.status === 'Closed' || t.interactions.length > 0) && (
           <section aria-label="Lessons" className="rounded-xl border border-line bg-white p-4">
             <h3 className="flex items-center gap-2 text-sm font-bold"><CalendarCheck2 className="size-4 text-forest" /> Lessons</h3>
-            <p className="mt-1 text-xs">One side reports a lesson; the other confirms it. Only confirmed lessons can be reviewed.</p>
+            <p className="mt-1 text-xs">Trials are scheduled first. The other participant confirms the date and time; trial outcomes require a separate two-person confirmation.</p>
             <ul className="mt-3 space-y-3">
               {t.interactions.map((i) => {
                 const review = t.reviews.find((r) => r.interaction_id === i.interaction_id)
@@ -227,18 +232,42 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
                     <p className="mt-1 text-xs">Reported by {nameOf(i.reported_by_user_id)} {timeAgo(i.reported_at)} · {i.confirmed_by_user_id
                       ? <span className="inline-flex items-center gap-0.5 font-semibold text-forest"><CheckCheck className="size-3.5" />Confirmed by {nameOf(i.confirmed_by_user_id)}</span>
                       : 'Not confirmed yet'}</p>
+                    {i.interaction_type === 'TRIAL_LESSON' && (
+                      <div className="mt-3 space-y-2 rounded-lg border border-line bg-white p-3">
+                        <p className="text-sm"><strong>Proposed trial:</strong> {i.trial_scheduled_at ? new Date(i.trial_scheduled_at).toLocaleString() : 'No date set'} · proposed by {i.trial_schedule_proposed_by_user_id ? nameOf(i.trial_schedule_proposed_by_user_id) : '—'}</p>
+                        {!i.trial_scheduled_at && <p className="text-xs">This older trial record has no saved schedule date. It needs a reviewed data mapping before it can use the new scheduling workflow.</p>}
+                        {i.trial_scheduled_at && (i.trial_schedule_confirmed_at ? <p className="text-xs font-semibold text-forest">Schedule confirmed by {i.trial_schedule_confirmed_by_user_id ? nameOf(i.trial_schedule_confirmed_by_user_id) : other}.</p> : <>
+                          {viewerId && <div className="flex flex-wrap items-end gap-2">
+                            {i.trial_schedule_proposed_by_user_id === viewerId && <><input aria-label="New trial date and time" type="datetime-local" className="input w-auto" value={trialDateTime} onChange={(ev) => setTrialDateTime(ev.target.value)} /><Button size="sm" variant="secondary" disabled={pending || !trialDateTime} onClick={() => void go(() => api.enquiries.replaceTrialSchedule(i.interaction_id, new Date(trialDateTime).toISOString()), 'Trial time updated. The other participant must confirm it.')}>Change time</Button></>}
+                            {i.trial_schedule_proposed_by_user_id !== viewerId && <Button size="sm" disabled={pending} onClick={() => void go(() => api.enquiries.confirmTrialSchedule(i.interaction_id), 'Trial schedule confirmed.')}>Confirm trial time</Button>}
+                          </div>}
+                          <p className="text-xs">{i.trial_schedule_proposed_by_user_id === viewerId ? `Waiting for ${other} to confirm or suggest a new time.` : `${other} may confirm this time or propose a replacement.`}</p>
+                        </>)}
+                        {i.trial_schedule_confirmed_at && <div className="flex flex-wrap items-end gap-2">
+                          <SelectField label={i.trial_outcome_proposed ? `Outcome proposal: ${i.trial_outcome_proposed}` : 'Trial outcome'} value={trialOutcomeChoice} onChange={(ev) => setTrialOutcomeChoice(ev.target.value as typeof trialOutcomeChoice)}>
+                            <option>Completed</option><option>Cancelled</option><option>Not Held</option>
+                          </SelectField>
+                          {!i.trial_outcome && (!i.trial_outcome_proposed || i.trial_outcome_confirmer_user_id === viewerId) && <Button size="sm" variant="secondary" disabled={pending} onClick={() => void go(() => api.enquiries.recordTrialOutcome(i.interaction_id, trialOutcomeChoice), i.trial_outcome_proposed ? (trialOutcomeChoice === i.trial_outcome_proposed ? 'Trial outcome confirmed.' : 'Your change was sent back for confirmation.') : 'Outcome proposed; the other participant must confirm it.')}>{i.trial_outcome_proposed ? (trialOutcomeChoice === i.trial_outcome_proposed ? 'Confirm outcome' : 'Suggest change') : 'Propose outcome'}</Button>}
+                          {i.trial_outcome && <p className="text-sm font-semibold text-forest">Agreed outcome: {i.trial_outcome}</p>}
+                          {!i.trial_outcome && i.trial_outcome_proposed && i.trial_outcome_confirmer_user_id !== viewerId && <p className="text-xs">Waiting for {nameOf(i.trial_outcome_confirmer_user_id!)} to confirm or suggest a change.</p>}
+                        </div>}
+                      </div>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {!confirmBlock && <Button size="sm" disabled={pending} onClick={() => void go(() => api.enquiries.confirmInteraction(i.interaction_id), 'Lesson confirmed.')}><Check className="size-4" />Confirm</Button>}
-                      {!i.confirmed_by_user_id && i.reported_by_user_id === viewerId && (
+                      {i.interaction_type !== 'TRIAL_LESSON' && !confirmBlock && <Button size="sm" disabled={pending} onClick={() => ask('Confirm this lesson?', `Confirming locks this lesson at “${i.interaction_status}”. Its status cannot be changed afterwards.`, 'Confirm lesson', () => api.enquiries.confirmInteraction(i.interaction_id), 'Lesson confirmed.', 'primary')}><Check className="size-4" />Confirm</Button>}
+                      {i.interaction_type !== 'TRIAL_LESSON' && !i.confirmed_by_user_id && i.reported_by_user_id === viewerId && (
                         <label className="flex items-center gap-2 text-xs font-semibold">Update status
                           <select className="input w-auto py-1 text-sm" disabled={pending} value={i.interaction_status} onChange={(ev) => void go(() => api.enquiries.updateInteractionStatus(i.interaction_id, ev.target.value as InteractionStatus), 'Lesson status updated.')}>
                             {statusesFor(i.interaction_type).map((s) => <option key={s}>{s}</option>)}
                           </select>
                         </label>
                       )}
-                      {i.dispute_status === 'None' && viewerId && <Button size="sm" variant="ghost" disabled={pending} onClick={() => ask('Raise a dispute?', 'An admin will review this lesson. A disputed lesson may be left out of public reviews until it is resolved.', 'Raise dispute', () => api.enquiries.disputeInteraction(i.interaction_id), 'Dispute raised. An admin will review it.')}><AlertTriangle className="size-4" />Dispute</Button>}
                       {isParent && !review && !reviewBlock && reviewing !== i.interaction_id && <Button size="sm" variant="amber" onClick={() => setReviewing(i.interaction_id)}>Write a review</Button>}
                     </div>
+                    {i.interaction_type !== 'TRIAL_LESSON' && !i.confirmed_by_user_id && i.reported_by_user_id !== viewerId && (
+                      <p className="mt-2 text-xs">{confirmBlock ?? `Only ${nameOf(i.reported_by_user_id)} can change this status until you confirm it.`}</p>
+                    )}
+                    {i.interaction_type !== 'TRIAL_LESSON' && i.confirmed_by_user_id && <p className="mt-2 text-xs">Confirmed lessons keep their status; it can no longer be changed.</p>}
                     {reviewing === i.interaction_id && !review && (
                       <ReviewForm onSubmit={async (rating, text) => {
                         const ok = await go(() => api.enquiries.writeReview(i.interaction_id, rating, text.trim() || undefined), 'Thanks — your review is published.')
@@ -257,19 +286,23 @@ export function EnquiryThreadDrawer({ enquiryId, onClose, onChanged }: { enquiry
               })}
               {!t.interactions.length && <li className="text-sm">No lessons reported yet.</li>}
             </ul>
-            {!reportBlock && viewerId && (
+            {reportBlock && t.interactions.length > 0 && <p className="mt-3 text-xs">{reportBlock}</p>}
+            {!reportBlock && viewerId && e.status === 'Accepted' && (
               <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                <SelectField label="Report a" value={lessonType} onChange={(ev) => { const ty = ev.target.value as InteractionType; setLessonType(ty); setLessonStatus(statusesFor(ty)[1]) }}>
-                  <option value="TRIAL_LESSON">Trial lesson</option><option value="ONGOING_TUITION">Ongoing tuition</option>
-                </SelectField>
-                <SelectField label="Status" value={lessonStatus} onChange={(ev) => setLessonStatus(ev.target.value as InteractionStatus)}>
-                  {statusesFor(lessonType).map((s) => <option key={s}>{s}</option>)}
-                </SelectField>
-                <Button variant="secondary" disabled={pending} onClick={() => void go(() => api.enquiries.reportInteraction(e.enquiry_id, lessonType, lessonStatus), 'Lesson reported. The other party will be asked to confirm it.')}>Report</Button>
+                {lessonType === 'TRIAL_LESSON' ? <>
+                  <label className="grid gap-1 text-sm font-semibold">Propose a trial date and time<input aria-label="Trial date and time" type="datetime-local" className="input" value={trialDateTime} onChange={(ev) => setTrialDateTime(ev.target.value)} /></label>
+                  <Button variant="secondary" disabled={pending || !trialDateTime} onClick={() => void go(() => api.enquiries.proposeTrialSchedule(e.enquiry_id, new Date(trialDateTime).toISOString()), 'Trial time proposed. The other participant must confirm it.')}>Propose trial time</Button>
+                </> : <>
+                  <SelectField label="Report a" value={lessonType} onChange={(ev) => { const ty = ev.target.value as InteractionType; setLessonType(ty); setLessonStatus(statusesFor(ty)[1]) }}><option value="TRIAL_LESSON">Trial lesson</option><option value="ONGOING_TUITION">Ongoing tuition</option></SelectField>
+                  <SelectField label="Status" value={lessonStatus} onChange={(ev) => setLessonStatus(ev.target.value as InteractionStatus)}>{statusesFor(lessonType).map((s) => <option key={s}>{s}</option>)}</SelectField>
+                  <Button variant="secondary" disabled={pending} onClick={() => void go(() => api.enquiries.reportInteraction(e.enquiry_id, lessonType, lessonStatus), 'Ongoing tuition reported.')}>Report</Button>
+                </>}
+                {lessonType === 'TRIAL_LESSON' && <SelectField label="Or report" value={lessonType} onChange={(ev) => setLessonType(ev.target.value as InteractionType)}><option value="TRIAL_LESSON">Trial lesson</option><option value="ONGOING_TUITION">Ongoing tuition</option></SelectField>}
               </div>
             )}
           </section>
         )}
+        <EnquiryDisputes enquiryId={e.enquiry_id} interactions={t.interactions} />
       </div>
     </Dialog>
     <ConfirmDialog open={confirming !== null} title={confirming?.title ?? ''} confirm={confirming?.confirm ?? 'Confirm'} tone={confirming?.tone} onClose={() => setConfirming(null)} onConfirm={() => (confirming ? confirming.run() : false)}>

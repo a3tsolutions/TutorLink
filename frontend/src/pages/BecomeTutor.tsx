@@ -24,7 +24,7 @@ export default function BecomeTutor() {
         <div className="container-page grid gap-10 py-16 lg:grid-cols-[1.1fr_1fr] lg:py-20">
           <div className="rise">
             <h1 className="display text-5xl text-ivory sm:text-6xl">Teach the families in your neighbourhood.</h1>
-            <p className="mt-5 max-w-xl text-lg">{BRAND.name} helps parents in {BRAND.pilotArea} find tutors who teach their child’s board and class. Create a profile and let the right students find you.</p>
+            <p className="mt-5 max-w-xl text-lg">{BRAND.name} helps parents in {BRAND.serviceArea} find tutors who teach their child’s board and class. Create a profile and let the right students find you.</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <ButtonLink to="#apply" variant="amber" size="lg" onClick={(e) => { e.preventDefault(); document.getElementById('apply')?.scrollIntoView({ behavior: 'smooth' }) }}>Create my profile</ButtonLink>
               <ButtonLink to="/dashboard/tutor" size="lg" className="bg-white/10 hover:bg-white/20">See the tutor dashboard</ButtonLink>

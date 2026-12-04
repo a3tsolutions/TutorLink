@@ -160,6 +160,15 @@ class ThreadInteractionOut(BaseModel):
     confirmed_by_user_id: Id | None = None
     confirmed_at: datetime | None = None
     dispute_status: str
+    trial_scheduled_at: datetime | None = None
+    trial_schedule_proposed_by_user_id: Id | None = None
+    trial_schedule_confirmed_by_user_id: Id | None = None
+    trial_schedule_confirmed_at: datetime | None = None
+    trial_outcome: str | None = None
+    trial_outcome_proposed: str | None = None
+    trial_outcome_proposed_by_user_id: Id | None = None
+    trial_outcome_confirmer_user_id: Id | None = None
+    trial_outcome_confirmed_at: datetime | None = None
 
 
 class ThreadReviewOut(BaseModel):

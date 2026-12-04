@@ -134,7 +134,7 @@ export default function ParentDashboard() {
                 </Link>
               </li>
             ))}
-            <li><Link to="/match" className="card-hover flex h-full items-center gap-3 rounded-xl border border-dashed border-sage-dim p-4 font-bold text-forest"><Plus className="size-5" />Build a new requirement</Link></li>
+            <li><Link to="/match" className="card-hover flex h-full items-center gap-3 rounded-xl border border-dashed border-sage-dim p-4 font-bold text-forest"><Plus className="size-5" />Add your child</Link></li>
           </ul>
         </Panel>
       </>}
@@ -211,8 +211,7 @@ export default function ParentDashboard() {
       {tab === 'reviews' && (
         <Panel title="My reviews" sub="You can review a lesson once you and the tutor have both confirmed it.">
           {reviews.status === 'error' ? (
-            <LoadError title="We couldn’t load your reviews" onRetry={reviews.refetch}
-              message={reviews.errorKind === 'not_found' ? 'Listing your reviews needs a backend endpoint (GET /me/reviews) that is not available yet.' : reviews.error} />
+            <LoadError title="We couldn’t load your reviews" onRetry={reviews.refetch} message={reviews.error} />
           ) : !reviews.data ? <LoadingBlock rows={2} />
           : reviews.data.length ? (
             <ul className="stagger grid gap-3">

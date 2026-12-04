@@ -65,7 +65,7 @@ async def create(conn: AsyncConnection, user: AuthenticatedUser, payload: Create
     return enquiry_id
 
 
-async def _parties_or_404(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id: str) -> tuple[int, dict[str, Any]]:
+async def parties_or_404(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id: str) -> tuple[int, dict[str, Any]]:
     """The enquiry's status and people, but only for its own parent or tutor. Anyone else gets 404, never 403."""
     enquiry_id = parse_id_or_404(raw_enquiry_id, _NOT_FOUND)
     parties = await enquiries.get_enquiry_parties(conn, enquiry_id)
@@ -75,10 +75,14 @@ async def _parties_or_404(conn: AsyncConnection, user: AuthenticatedUser, raw_en
 
 
 async def respond(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id: str, payload: RespondInput) -> None:
-    enquiry_id, parties = await _parties_or_404(conn, user, raw_enquiry_id)
+    enquiry_id, parties = await parties_or_404(conn, user, raw_enquiry_id)
     if payload.response_type == "Message":
         if payload.response_text is None:
             raise AppError(422, "validation", "Request validation failed.", {"response_text": "Write a message."})
+        # Messaging opens when the tutor accepts. Until then the parent's first message and the tutor's note with the
+        # accept or decline are the whole conversation. (The database would allow Pending messages; this is a product rule.)
+        if parties["status"] != "Accepted":
+            raise AppError(409, "conflict", "Messaging opens once the tutor accepts the enquiry.")
     elif user.user_id != parties["tutor_user_id"]:
         raise AppError(403, "forbidden", "Only the tutor can accept or decline an enquiry.")
     async with conn.transaction():
@@ -92,7 +96,7 @@ async def respond(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id
 
 
 async def withdraw(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id: str) -> None:
-    enquiry_id, parties = await _parties_or_404(conn, user, raw_enquiry_id)
+    enquiry_id, parties = await parties_or_404(conn, user, raw_enquiry_id)
     if user.user_id != parties["parent_user_id"]:
         raise AppError(403, "forbidden", "Only the parent can withdraw an enquiry.")
     message = "Only a pending enquiry can be withdrawn."
@@ -106,7 +110,7 @@ async def withdraw(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_i
 
 async def close(conn: AsyncConnection, user: AuthenticatedUser, raw_enquiry_id: str) -> None:
     """Either the parent or the tutor may close an Accepted enquiry."""
-    enquiry_id, parties = await _parties_or_404(conn, user, raw_enquiry_id)
+    enquiry_id, parties = await parties_or_404(conn, user, raw_enquiry_id)
     message = "Only an accepted enquiry can be closed."
     if parties["status"] != "Accepted":
         raise AppError(409, "conflict", message)

@@ -13,16 +13,22 @@ import { http } from './http'
 import { isApiError } from './errors'
 import type { Id } from './ids'
 import type {
-  AdminPendingVerification, AdminQueueQuery, AdminQueueRow, AdminReviewQuery, AdminReviewRow, ContactMethod,
-  CreateEnquiryInput, EnquiryThread, FeeOptionInput, InboxQuery, InboxRow, InteractionStatus, InteractionType,
+  AdminAccountQuery, AdminAccountRow, AdminDisputeQuery, AdminDisputeRow, AdminEnquiryQuery, AdminEnquiryRow, AccountStatus,
+  AdminPendingVerification, AdminQueueQuery, AdminQueueRow, AdminReviewQuery, AdminReviewRow, ContactMethod, MessageResponse,
+  CreateEnquiryInput, EnquiryThread, FeeOptionInput, InboxQuery, InboxRow, InteractionStatus, InteractionType, AdminTrialPairCount, AdminTutorTrialPair,
   LevelSubject, LoginInput, ModerationDecision, MyReviewRow, OfferingChange, OfferingChangeResult, OfferingRow, Page, PublicTutorProfile,
   ReferenceData, ReviewDecision, SearchParams, SessionUser, SignUpInput, SlotInput, StudentInput, StudentRow, TutorDashboard,
-  TutorProfileForEdit, TutorProfilePatch, TutorSearchRow, VerificationInput, VerificationStatus, EducationLevel, EditableFeeOption, EditableSlot,
+  TutorProfileForEdit, TutorProfilePatch, ProfilePhotoResult, TutorSearchRow, VerificationInput, VerificationStatus, EducationLevel, EditableFeeOption, EditableSlot,
+  CreateDisputeInput, DisputeCase, DisputePageQuery, DisputeOutcome,
 } from './types'
 
 export interface TutorLinkApi {
   auth: {
-    signUp(input: SignUpInput): Promise<SessionUser>
+    signUp(input: SignUpInput): Promise<MessageResponse>
+    requestPasswordReset(email: string): Promise<MessageResponse>
+    completePasswordReset(token: string, password: string): Promise<MessageResponse>
+    verifyEmail(token: string): Promise<MessageResponse>
+    resendVerificationEmail(): Promise<MessageResponse>
     login(input: LoginInput): Promise<SessionUser>
     logout(): Promise<void>
     /** Restores the session on page load. Resolves null when nobody is signed in (401 is not an error here). */
@@ -47,7 +53,7 @@ export interface TutorLinkApi {
     updateStudent(studentId: Id, input: StudentInput): Promise<void>
     deleteStudent(studentId: Id): Promise<void>
     setContactMethod(method: ContactMethod | null): Promise<void>
-    /** PROPOSED (GET /me/reviews, not in the database contract): reviews the parent wrote. Resolves 404 until a backend implements it. */
+    /** GET /me/reviews: the signed-in parent's own reviews only (hidden ones included). */
     myReviews(): Promise<MyReviewRow[]>
   }
   enquiries: {
@@ -66,10 +72,19 @@ export interface TutorLinkApi {
     /** The OTHER party decides. Confirmed cancels the enquiry. */
     decideCancellation(requestId: Id, decision: 'Confirmed' | 'Rejected'): Promise<void>
     reportInteraction(enquiryId: Id, type: InteractionType, status: InteractionStatus): Promise<{ interaction_id: Id }>
+    proposeTrialSchedule(enquiryId: Id, scheduledAt: string): Promise<{ interaction_id: Id }>
+    replaceTrialSchedule(interactionId: Id, scheduledAt: string): Promise<void>
+    confirmTrialSchedule(interactionId: Id): Promise<void>
+    recordTrialOutcome(interactionId: Id, outcome: 'Completed' | 'Cancelled' | 'Not Held'): Promise<void>
     updateInteractionStatus(interactionId: Id, status: InteractionStatus): Promise<void>
     confirmInteraction(interactionId: Id): Promise<void>
     /** UNCONFIRMED: the description gives dispute_status values but no rule for who may raise a dispute. */
-    disputeInteraction(interactionId: Id): Promise<void>
+    disputeInteraction(interactionId: Id, input: CreateDisputeInput): Promise<DisputeCase>
+    disputes(enquiryId: Id): Promise<DisputeCase[]>
+    createDispute(enquiryId: Id, input: CreateDisputeInput): Promise<DisputeCase>
+    respondToDispute(disputeId: Id, response_text: string, evidence?: {reference:string;label:string}[]): Promise<void>
+    appealDispute(disputeId: Id, reason: string): Promise<void>
+    withdrawDispute(disputeId: Id): Promise<void>
     writeReview(interactionId: Id, rating: number, text?: string): Promise<{ review_id: Id }>
   }
   tutor: {
@@ -79,6 +94,8 @@ export interface TutorLinkApi {
     profileForEdit(): Promise<TutorProfileForEdit>
     /** UPDATE tutor_profiles. Resolves with the status after the update (may be pending_review). */
     updateProfile(patch: TutorProfilePatch): Promise<{ profile_status: TutorProfileForEdit['profile_status'] }>
+    uploadProfilePhoto(file: File): Promise<ProfilePhotoResult>
+    deleteProfilePhoto(): Promise<ProfilePhotoResult>
     /** UPDATE profile_status = 'pending_review'. The result is whatever the database decided. */
     submitForReview(): Promise<{ profile_status: TutorProfileForEdit['profile_status'] }>
     /** get_tutor_offering_rows */
@@ -95,6 +112,7 @@ export interface TutorLinkApi {
     /** Slots are retired with is_active = false, never deleted. */
     retireSlot(availabilityId: Id): Promise<void>
     submitVerification(input: VerificationInput): Promise<void>
+    uploadVerification(type: 'identity' | 'qualification', file: File): Promise<void>
   }
   admin: {
     /** list_admin_tutor_queue (TL403 unless admin) */
@@ -103,13 +121,30 @@ export interface TutorLinkApi {
     pendingVerifications(page?: Page): Promise<AdminPendingVerification[]>
     /** list_admin_reviews */
     reviews(query?: AdminReviewQuery): Promise<AdminReviewRow[]>
+    trialPairCount(): Promise<AdminTrialPairCount>
+    tutorTrialPairs(page?: Page): Promise<AdminTutorTrialPair[]>
     decideVerification(verificationId: Id, status: Exclude<VerificationStatus, 'pending'>): Promise<void>
+    verificationDocumentUrl(verificationId: Id): Promise<{ url: string; expires_in: number }>
     /** INSERT profile_moderation_records; reason required for rejected / changes_requested. */
     moderateProfile(tutorId: Id, decision: ModerationDecision, reason?: string): Promise<void>
     /** UPDATE profile_status = 'published'. Allowed only from pending_review; the error lists what is missing. */
     publishProfile(tutorId: Id): Promise<void>
     /** INSERT review_moderation_records; reason required for 'hide'. */
     moderateReview(reviewId: Id, decision: ReviewDecision, reason?: string): Promise<void>
+    /** GET /admin/accounts: id, name, role, status and sign-up date. Never email, phone or password data. */
+    accounts(query?: AdminAccountQuery): Promise<AdminAccountRow[]>
+    /** PATCH /admin/accounts/{id}: suspend or reactivate an account. The server refuses your own account and suspending the last active admin. */
+    setAccountStatus(userId: Id, status: AccountStatus): Promise<void>
+    /** GET /admin/enquiries: overview rows only (no message text, student name or contact details). */
+    enquiries(query?: AdminEnquiryQuery): Promise<AdminEnquiryRow[]>
+    /** Legacy interaction flags and full dispute cases are separate records for compatibility. */
+    disputes(query?: AdminDisputeQuery): Promise<AdminDisputeRow[]>
+    disputeCases(query?: DisputePageQuery): Promise<DisputeCase[]>
+    disputeCase(id: Id): Promise<DisputeCase>
+    startDisputeReview(id: Id): Promise<void>
+    decideDispute(id: Id, outcome: DisputeOutcome, reason: string): Promise<void>
+    decideDisputeAppeal(id: Id, appealId: Id, outcome: DisputeOutcome, reason: string): Promise<void>
+    createDisputeFromReport(enquiryId: Id, reporterId: Id, input: CreateDisputeInput): Promise<DisputeCase>
   }
 }
 
@@ -119,6 +154,10 @@ export function createHttpApi(): TutorLinkApi {
   return {
     auth: {
       signUp: (input) => http.post('/auth/register', input, { skipUnauthorizedHook: true }),
+      requestPasswordReset: (email) => http.post('/auth/password-reset', { email }, { skipUnauthorizedHook: true }),
+      completePasswordReset: (token, password) => http.post('/auth/password-reset/confirm', { token, password }, { skipUnauthorizedHook: true }),
+      verifyEmail: (token) => http.post('/auth/verify-email', { token }, { skipUnauthorizedHook: true }),
+      resendVerificationEmail: () => http.post('/auth/verification-email', undefined, { skipUnauthorizedHook: true }),
       login: (input) => http.post('/auth/login', input, { skipUnauthorizedHook: true }),
       logout: () => http.post('/auth/logout', undefined, { skipUnauthorizedHook: true }),
       currentUser: async () => {
@@ -154,15 +193,26 @@ export function createHttpApi(): TutorLinkApi {
       requestCancellation: (id, reason) => http.post(`/enquiries/${enc(id)}/cancellation-requests`, { reason: reason ?? null }),
       decideCancellation: (rid, decision) => http.post(`/cancellation-requests/${enc(rid)}/decision`, { decision }),
       reportInteraction: (id, type, status) => http.post(`/enquiries/${enc(id)}/interactions`, { interaction_type: type, interaction_status: status }),
+      proposeTrialSchedule: (id, scheduledAt) => http.post(`/enquiries/${enc(id)}/trial-schedule`, { scheduled_at: scheduledAt }),
+      replaceTrialSchedule: (id, scheduledAt) => http.patch(`/interactions/${enc(id)}/trial-schedule`, { scheduled_at: scheduledAt }),
+      confirmTrialSchedule: (id) => http.post(`/interactions/${enc(id)}/trial-schedule/confirm`),
+      recordTrialOutcome: (id, outcome) => http.post(`/interactions/${enc(id)}/trial-outcome`, { outcome }),
       updateInteractionStatus: (id, status) => http.patch(`/interactions/${enc(id)}`, { interaction_status: status }),
       confirmInteraction: (id) => http.post(`/interactions/${enc(id)}/confirm`),
-      disputeInteraction: (id) => http.post(`/interactions/${enc(id)}/dispute`),
+      disputeInteraction: (id, input) => http.post(`/interactions/${enc(id)}/dispute`, input),
+      disputes: (id) => http.get(`/enquiries/${enc(id)}/disputes`),
+      createDispute: (enquiryId, input) => http.post(`/enquiries/${enc(enquiryId)}/disputes`, input),
+      respondToDispute: (id, response_text, evidence = []) => http.post(`/disputes/${enc(id)}/responses`, { response_text, evidence }),
+      appealDispute: (id, reason) => http.post(`/disputes/${enc(id)}/appeals`, { reason }),
+      withdrawDispute: (id) => http.post(`/disputes/${enc(id)}/withdraw`),
       writeReview: (id, rating, text) => http.post(`/interactions/${enc(id)}/review`, { rating, review_text: text ?? null }),
     },
     tutor: {
       dashboard: () => http.get('/me/tutor/dashboard'),
       profileForEdit: () => http.get('/me/tutor/profile'),
       updateProfile: (patch) => http.patch('/me/tutor/profile', patch),
+      uploadProfilePhoto: (file) => { const form = new FormData(); form.set('file', file); return http.postForm('/me/tutor/profile/photo', form) },
+      deleteProfilePhoto: () => http.delete('/me/tutor/profile/photo'),
       submitForReview: () => http.post('/me/tutor/submit'),
       offeringRows: () => http.get('/me/tutor/offerings'),
       addOfferings: (c) => http.post('/me/tutor/offerings', c),
@@ -174,15 +224,34 @@ export function createHttpApi(): TutorLinkApi {
       addSlot: (input) => http.post('/me/tutor/availability', input),
       retireSlot: (id) => http.patch(`/me/tutor/availability/${enc(id)}`, { is_active: false }),
       submitVerification: (input) => http.post('/me/tutor/verifications', input),
+      uploadVerification: (type, file) => {
+        const form = new FormData()
+        form.set('verification_type', type)
+        form.set('file', file)
+        return http.postForm<void>('/me/tutor/verifications/upload', form)
+      },
     },
     admin: {
       tutorQueue: (q) => http.get('/admin/tutors', { query: { ...q } }),
       pendingVerifications: (p) => http.get('/admin/verifications/pending', { query: { ...p } }),
       reviews: (q) => http.get('/admin/reviews', { query: { ...q } }),
+      trialPairCount: () => http.get('/admin/trial-pairs'),
+      tutorTrialPairs: (page) => http.get('/admin/trial-pairs/tutors', { query: { ...page } }),
       decideVerification: (id, status) => http.patch(`/admin/verifications/${enc(id)}`, { status }),
+      verificationDocumentUrl: (id) => http.get(`/admin/verifications/${enc(id)}/document`),
       moderateProfile: (id, decision, reason) => http.post(`/admin/tutors/${enc(id)}/moderation`, { decision, reason: reason ?? null }),
       publishProfile: (id) => http.post(`/admin/tutors/${enc(id)}/publish`),
       moderateReview: (id, decision, reason) => http.post(`/admin/reviews/${enc(id)}/moderation`, { decision, reason: reason ?? null }),
+      accounts: (q) => http.get('/admin/accounts', { query: { ...q } }),
+      setAccountStatus: (id, status) => http.patch(`/admin/accounts/${enc(id)}`, { account_status: status }),
+      enquiries: (q) => http.get('/admin/enquiries', { query: { ...q } }),
+      disputes: (q) => http.get('/admin/disputes', { query: { ...q } }),
+      disputeCases: (q) => http.get('/admin/disputes/cases', { query: { ...q } }),
+      disputeCase: (id) => http.get(`/admin/disputes/cases/${enc(id)}`),
+      startDisputeReview: (id) => http.post(`/admin/disputes/cases/${enc(id)}/review`),
+      decideDispute: (id, outcome, reason) => http.post(`/admin/disputes/cases/${enc(id)}/decision`, { outcome, reason }),
+      decideDisputeAppeal: (id, appealId, outcome, reason) => http.post(`/admin/disputes/cases/${enc(id)}/appeals/${enc(appealId)}/decision`, { outcome, reason }),
+      createDisputeFromReport: (enquiryId, reporterId, input) => http.post(`/admin/disputes/enquiries/${enc(enquiryId)}`, { ...input, reporter_user_id: reporterId }),
     },
   }
 }

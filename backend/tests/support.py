@@ -13,9 +13,10 @@ import psycopg
 from fastapi.testclient import TestClient
 from psycopg import errors as pg_errors
 
-from app.api.deps import optional_user
+from app.api.deps import get_storage, optional_user
 from app.core.config import Settings
-from app.db.connection import get_conn
+from app.core.storage import FileMissingError
+from app.db.connection import get_conn, get_public_conn
 from app.main import create_app
 from app.services.auth_service import AuthenticatedUser
 
@@ -67,7 +68,7 @@ class Who:
         self.user = user
 
 
-def build_client(who: Who, conn: FakeConn) -> Iterator[TestClient]:
+def build_client(who: Who, conn: FakeConn, storage: Any | None = None) -> Iterator[TestClient]:
     app = create_app(
         Settings(database_url="postgresql://unused", session_secret="s" * 40, cors_origins=ORIGIN),
         connect_database=False,
@@ -80,9 +81,52 @@ def build_client(who: Who, conn: FakeConn) -> Iterator[TestClient]:
         return who.user
 
     app.dependency_overrides[get_conn] = fake_conn
+    app.dependency_overrides[get_public_conn] = fake_conn
     app.dependency_overrides[optional_user] = fake_user
+    if storage is not None:
+        app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as client:
         yield client
+
+
+class FakeStorage:
+    """In-memory stand-in for the private bucket. `fail` makes one operation raise."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.calls: list[tuple[str, str]] = []
+        self.fail: dict[str, Exception] = {}
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        self.calls.append(("put", key))
+        if "put" in self.fail:
+            raise self.fail["put"]
+        self.objects[key] = (data, content_type)
+
+    async def get(self, key: str) -> bytes:
+        self.calls.append(("get", key))
+        if "get" in self.fail:
+            raise self.fail["get"]
+        if key not in self.objects:
+            raise FileMissingError(key)
+        return self.objects[key][0]
+
+    async def delete(self, key: str) -> None:
+        self.calls.append(("delete", key))
+        if "delete" in self.fail:
+            raise self.fail["delete"]
+        self.objects.pop(key, None)
+
+    async def create_signed_url(self, key: str, expires_in: int) -> str:
+        self.calls.append(("sign", key))
+        if "sign" in self.fail:
+            raise self.fail["sign"]
+        if key not in self.objects:
+            raise FileMissingError(key)
+        return f"https://storage.example/signed/{key}?expires={expires_in}"
+
+    async def aclose(self) -> None:
+        return None
 
 
 class FakeDbError(psycopg.Error):
@@ -116,3 +160,21 @@ def foreign_key_violation(constraint: str | None) -> psycopg.Error:
 
 def restrict_violation(constraint: str | None) -> psycopg.Error:
     return _with_constraint(pg_errors.RestrictViolation, constraint)
+
+
+def check_violation(constraint: str | None, message: str = "private") -> psycopg.Error:
+    class _Err(pg_errors.CheckViolation):  # type: ignore[misc]
+        @property
+        def diag(self) -> Any:  # type: ignore[override]
+            return SimpleNamespace(sqlstate="23514", message_primary=message, constraint_name=constraint)
+
+    return _Err("private database detail")
+
+
+def exclusion_violation(constraint: str | None = "ex_availability_no_overlap") -> psycopg.Error:
+    return _with_constraint(pg_errors.ExclusionViolation, constraint)
+
+
+def check_violation_text(message: str) -> psycopg.Error:
+    """A trigger-raised check_violation (no constraint name) with the trigger's own text."""
+    return check_violation(None, message)

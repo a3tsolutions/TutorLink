@@ -14,7 +14,7 @@ import RequirementBuilder from '../pages/RequirementBuilder'
 import Compare from '../pages/Compare'
 import Localities from '../pages/Localities'
 import Saved from '../pages/Saved'
-import { Login, Register } from '../pages/auth/Auth'
+import { Login, Register, ResetPassword, VerifyEmail } from '../pages/auth/Auth'
 import ParentDashboard from '../pages/dashboard/ParentDashboard'
 import TutorDashboard from '../pages/dashboard/TutorDashboard'
 import AdminDashboard from '../pages/dashboard/AdminDashboard'
@@ -38,6 +38,8 @@ export default function App() {
               <Route path="saved" element={<Saved />} />
               <Route path="login" element={<Login />} />
               <Route path="register" element={<Register />} />
+              <Route path="verify-email" element={<VerifyEmail />} />
+              <Route path="reset-password" element={<ResetPassword />} />
               <Route path="dashboard/parent" element={<RequireRole roles={['parent']}><ParentDashboard /></RequireRole>} />
               <Route path="dashboard/tutor" element={<RequireRole roles={['tutor']}><TutorDashboard /></RequireRole>} />
               <Route path="admin" element={<RequireRole roles={['admin']}><AdminDashboard /></RequireRole>} />

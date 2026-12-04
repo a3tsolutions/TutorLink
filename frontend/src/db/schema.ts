@@ -165,6 +165,15 @@ export interface TuitionInteraction {
   confirmed_by_user_id: number | null
   confirmed_at: string | null
   dispute_status: DisputeStatus
+  trial_scheduled_at: string | null
+  trial_schedule_proposed_by_user_id: number | null
+  trial_schedule_confirmed_by_user_id: number | null
+  trial_schedule_confirmed_at: string | null
+  trial_outcome: 'Completed' | 'Cancelled' | 'Not Held' | null
+  trial_outcome_proposed: 'Completed' | 'Cancelled' | 'Not Held' | null
+  trial_outcome_proposed_by_user_id: number | null
+  trial_outcome_confirmer_user_id: number | null
+  trial_outcome_confirmed_at: string | null
 }
 export interface Review {
   review_id: number
