@@ -2,7 +2,7 @@
 export const BRAND = {
   name: 'TutorLink',
   tagline: 'The right tutor. Right at home.',
-  pilotArea: 'Andheri West, Mumbai',
-  email: 'hello@tutorlink.example',
-  phone: '+91 00000 00000',
+  serviceArea: 'Mumbai, Thane',
+  email: 'a3tsolution01@gmail.com',
+  phone: '+91 8976121102',
 }

@@ -176,8 +176,62 @@ function useStoreValue() {
       if (err) return err
       if (!R.statusesFor(type).includes(status)) return 'That status is not valid for this lesson type.'
       d.tuition_interactions.push({ interaction_id: nextId(d.tuition_interactions, 'interaction_id'), enquiry_id, interaction_type: type, interaction_status: status,
-        reported_by_user_id: user_id, reported_at: now(), confirmed_by_user_id: null, confirmed_at: null, dispute_status: 'None' })
+        reported_by_user_id: user_id, reported_at: now(), confirmed_by_user_id: null, confirmed_at: null, dispute_status: 'None',
+        trial_scheduled_at: null, trial_schedule_proposed_by_user_id: null, trial_schedule_confirmed_by_user_id: null, trial_schedule_confirmed_at: null,
+        trial_outcome: null, trial_outcome_proposed: null, trial_outcome_proposed_by_user_id: null, trial_outcome_confirmer_user_id: null, trial_outcome_confirmed_at: null })
     }, 'Lesson reported. The other party will be asked to confirm it.'),
+
+    proposeTrialSchedule: (enquiry_id: number, user_id: number, scheduled_at: string) => run((d) => {
+      const e = enquiryOf(d, enquiry_id)
+      const parties = R.enquiryParties(d, e)
+      if (e.status !== 'Accepted') return 'A trial can be scheduled only after the tutor accepts the enquiry.'
+      if (user_id !== parties.parentUser && user_id !== parties.tutorUser) return 'That enquiry was not found.'
+      if (d.tuition_interactions.some((i) => i.enquiry_id === enquiry_id)) return 'An interaction has already been reported for this enquiry.'
+      d.tuition_interactions.push({ interaction_id: nextId(d.tuition_interactions, 'interaction_id'), enquiry_id, interaction_type: 'TRIAL_LESSON', interaction_status: 'Scheduled',
+        reported_by_user_id: user_id, reported_at: now(), confirmed_by_user_id: null, confirmed_at: null, dispute_status: 'None',
+        trial_scheduled_at: scheduled_at, trial_schedule_proposed_by_user_id: user_id, trial_schedule_confirmed_by_user_id: null, trial_schedule_confirmed_at: null,
+        trial_outcome: null, trial_outcome_proposed: null, trial_outcome_proposed_by_user_id: null, trial_outcome_confirmer_user_id: null, trial_outcome_confirmed_at: null })
+    }, 'Trial time proposed.'),
+
+    replaceTrialSchedule: (id: number, user_id: number, scheduled_at: string) => run((d) => {
+      const i = d.tuition_interactions.find((x) => x.interaction_id === id)!
+      const e = enquiryOf(d, i.enquiry_id)
+      const parties = R.enquiryParties(d, e)
+      if (i.interaction_type !== 'TRIAL_LESSON' || e.status !== 'Accepted' || i.trial_schedule_confirmed_at) return 'A confirmed or unavailable schedule cannot be changed.'
+      if (user_id !== parties.parentUser && user_id !== parties.tutorUser) return 'That interaction was not found.'
+      i.trial_scheduled_at = scheduled_at; i.trial_schedule_proposed_by_user_id = user_id
+    }, 'Trial time updated.'),
+
+    confirmTrialSchedule: (id: number, user_id: number) => run((d) => {
+      const i = d.tuition_interactions.find((x) => x.interaction_id === id)!
+      const e = enquiryOf(d, i.enquiry_id)
+      const parties = R.enquiryParties(d, e)
+      if (i.trial_schedule_confirmed_at) return 'This trial schedule is already confirmed.'
+      if (user_id === i.trial_schedule_proposed_by_user_id) return 'The other participant must confirm the latest schedule.'
+      if (user_id !== parties.parentUser && user_id !== parties.tutorUser) return 'That interaction was not found.'
+      i.trial_schedule_confirmed_by_user_id = user_id; i.trial_schedule_confirmed_at = now(); i.confirmed_by_user_id = user_id; i.confirmed_at = i.trial_schedule_confirmed_at
+    }, 'Trial schedule confirmed.'),
+
+    recordTrialOutcome: (id: number, user_id: number, outcome: 'Completed' | 'Cancelled' | 'Not Held') => run((d) => {
+      const i = d.tuition_interactions.find((x) => x.interaction_id === id)!
+      const e = enquiryOf(d, i.enquiry_id)
+      const parties = R.enquiryParties(d, e)
+      if (!i.trial_schedule_confirmed_at) return 'A trial outcome can be recorded only after its schedule is confirmed.'
+      if (i.trial_outcome) return 'The trial outcome has been confirmed and is final.'
+      if (user_id !== parties.parentUser && user_id !== parties.tutorUser) return 'That interaction was not found.'
+      if (!i.trial_outcome_proposed) {
+        i.trial_outcome_proposed = outcome; i.trial_outcome_proposed_by_user_id = user_id
+        i.trial_outcome_confirmer_user_id = user_id === parties.parentUser ? parties.tutorUser : parties.parentUser
+      } else {
+        if (user_id !== i.trial_outcome_confirmer_user_id) return 'Only the other participant may confirm or replace the pending outcome.'
+        if (outcome === i.trial_outcome_proposed) {
+          i.trial_outcome = outcome; i.trial_outcome_confirmed_at = now(); i.interaction_status = outcome
+        } else {
+          i.trial_outcome_confirmer_user_id = i.trial_outcome_proposed_by_user_id
+          i.trial_outcome_proposed_by_user_id = user_id; i.trial_outcome_proposed = outcome
+        }
+      }
+    }, 'Trial outcome updated.'),
 
     updateInteractionStatus: (id: number, user_id: number, status: InteractionStatus) => run((d) => {
       const i = d.tuition_interactions.find((x) => x.interaction_id === id)!

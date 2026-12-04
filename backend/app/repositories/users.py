@@ -8,7 +8,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
-_USER_COLUMNS = "user_id, full_name, email, phone, password_hash, role, account_status"
+_USER_COLUMNS = "user_id, full_name, email, phone, password_hash, role, account_status, email_verified_at"
 
 
 async def get_user_by_email(conn: AsyncConnection, email: str) -> dict[str, Any] | None:

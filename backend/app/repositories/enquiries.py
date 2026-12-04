@@ -26,7 +26,22 @@ async def get_enquiry_thread(conn: AsyncConnection, *, user_id: int, enquiry_id:
         await cur.execute("SELECT get_enquiry_thread(%s::bigint, %s::bigint)", (user_id, enquiry_id))
         row = await cur.fetchone()
     assert row is not None
-    return row[0]
+    thread = row[0]
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            """SELECT interaction_id, trial_scheduled_at, trial_schedule_proposed_by_user_id,
+                      trial_schedule_confirmed_by_user_id, trial_schedule_confirmed_at,
+                      trial_outcome, trial_outcome_proposed, trial_outcome_proposed_by_user_id,
+                      trial_outcome_confirmer_user_id, trial_outcome_confirmed_at
+                 FROM tuition_interactions WHERE enquiry_id=%s""", (enquiry_id,)
+        )
+        states = await cur.fetchall()
+    by_id = {str(x["interaction_id"]): x for x in states}
+    for interaction in thread.get("interactions", []):
+        state = by_id.get(str(interaction["interaction_id"]))
+        if state:
+            interaction.update(state)
+    return thread
 
 
 async def get_enquiry_parties(conn: AsyncConnection, enquiry_id: int) -> dict[str, Any] | None:

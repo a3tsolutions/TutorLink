@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
-from app.db.connection import get_conn
+from app.db.connection import get_conn, get_public_conn
 from app.main import create_app
 from app.repositories import public_tutors, reference_data
 
@@ -93,6 +93,7 @@ def client(calls):
         yield object()
 
     app.dependency_overrides[get_conn] = fake_conn
+    app.dependency_overrides[get_public_conn] = fake_conn
     with TestClient(app) as c:
         yield c
 
@@ -215,6 +216,13 @@ def test_profile_has_all_sections_string_ids_and_no_private_fields(client: TestC
     assert body["recent_reviews"][0]["review_id"] == "5"
     assert "email" not in body and "distance_km" not in body
     assert "private@example.com" not in res.text
+
+
+def test_published_tutors_are_reported_as_verified(client: TestClient) -> None:
+    profile = client.get("/v1/tutors/7").json()
+    row = client.get("/v1/tutors/search", params={"mode": "online"}).json()[0]
+    for body in (profile, row):
+        assert body["identity_status"] == "approved" and body["qualification_status"] == "approved"
 
 
 def test_profile_not_public_is_404_without_leaking_database_text(client: TestClient) -> None:

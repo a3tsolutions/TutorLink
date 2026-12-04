@@ -19,7 +19,7 @@ import { ApiError, type ApiErrorKind } from '../api/errors'
 import { hhmm, toId, type Id } from '../api/ids'
 import type { TutorLinkApi } from '../api/services'
 import type {
-  AdminPendingVerification, AdminQueueRow, AdminReviewRow, EditableFeeOption, EditableSlot, EnquiryThread, InboxRow, MyReviewRow, OfferingRow,
+  AdminPendingVerification, AdminQueueRow, AdminReviewRow, AdminTutorTrialPair, EditableFeeOption, EditableSlot, EnquiryThread, InboxRow, MyReviewRow, OfferingRow,
   Page, PublicTutorProfile, ReferenceData, Role, SessionUser, StudentRow, TutorDashboard, TutorProfileForEdit, TutorSearchRow,
 } from '../api/types'
 
@@ -148,11 +148,13 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
       // and makes it the acting tutor. Nobody is really logged in, and no password is stored.
       signUp: async (input) => {
         if (input.role !== 'tutor') throw unsupported('Parent sign-up')
-        const uid = must(S().registerTutorAccount({ full_name: input.full_name, email: input.email, phone: input.phone ?? '' }))
-        const u = db().users.find((x) => x.user_id === uid)!
-        const tp = db().tutor_profiles.find((x) => x.user_id === uid)
-        return { user_id: s(u.user_id), full_name: u.full_name, role: 'tutor', account_status: u.account_status, parent_profile_id: null, tutor_id: tp ? s(tp.tutor_id) : null }
+        must(S().registerTutorAccount({ full_name: input.full_name, email: input.email, phone: input.phone ?? '' }))
+        return { message: 'Your demo tutor account has been created.' }
       },
+      requestPasswordReset: async () => { throw unsupported('Password reset') },
+      completePasswordReset: async () => { throw unsupported('Password reset') },
+      verifyEmail: async () => { throw unsupported('Email verification') },
+      resendVerificationEmail: async () => { throw unsupported('Email verification') },
       login: async () => { throw unsupported('Login') },
       logout: async () => { throw unsupported('Logout') },
       currentUser: async () => sessionUser(),
@@ -250,7 +252,9 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
             .map((r) => ({ response_id: s(r.response_id), responder_user_id: s(r.responder_user_id), responder_name: userName(r.responder_user_id), response_type: r.response_type, response_text: r.response_text, created_at: r.created_at })),
           cancellation_requests: d.enquiry_cancellation_requests.filter((c) => c.enquiry_id === e.enquiry_id)
             .map((c) => ({ cancellation_request_id: s(c.cancellation_request_id), requested_by_user_id: s(c.requested_by_user_id), status: c.status, reason: c.reason, requested_at: c.requested_at, responded_by_user_id: c.responded_by_user_id === null ? null : s(c.responded_by_user_id), responded_at: c.responded_at })),
-          interactions: interactions.map((i) => ({ interaction_id: s(i.interaction_id), interaction_type: i.interaction_type, interaction_status: i.interaction_status, reported_by_user_id: s(i.reported_by_user_id), reported_at: i.reported_at, confirmed_by_user_id: i.confirmed_by_user_id === null ? null : s(i.confirmed_by_user_id), confirmed_at: i.confirmed_at, dispute_status: i.dispute_status })),
+          interactions: interactions.map((i) => ({ interaction_id: s(i.interaction_id), interaction_type: i.interaction_type, interaction_status: i.interaction_status, reported_by_user_id: s(i.reported_by_user_id), reported_at: i.reported_at, confirmed_by_user_id: i.confirmed_by_user_id === null ? null : s(i.confirmed_by_user_id), confirmed_at: i.confirmed_at, dispute_status: i.dispute_status,
+            trial_scheduled_at: i.trial_scheduled_at, trial_schedule_proposed_by_user_id: i.trial_schedule_proposed_by_user_id === null ? null : s(i.trial_schedule_proposed_by_user_id), trial_schedule_confirmed_by_user_id: i.trial_schedule_confirmed_by_user_id === null ? null : s(i.trial_schedule_confirmed_by_user_id), trial_schedule_confirmed_at: i.trial_schedule_confirmed_at,
+            trial_outcome: i.trial_outcome, trial_outcome_proposed: i.trial_outcome_proposed, trial_outcome_proposed_by_user_id: i.trial_outcome_proposed_by_user_id === null ? null : s(i.trial_outcome_proposed_by_user_id), trial_outcome_confirmer_user_id: i.trial_outcome_confirmer_user_id === null ? null : s(i.trial_outcome_confirmer_user_id), trial_outcome_confirmed_at: i.trial_outcome_confirmed_at })),
           // Hidden reviews are visible only to the parent who wrote them.
           reviews: d.reviews.filter((r) => interactions.some((i) => i.interaction_id === r.interaction_id) && (r.moderation_status === 'visible' || role === 'parent'))
             .map((r) => ({ review_id: s(r.review_id), interaction_id: s(r.interaction_id), rating: r.rating, review_text: r.review_text, moderation_status: r.moderation_status, created_at: r.created_at })),
@@ -272,14 +276,24 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
         must(S().respondCancellation(c.cancellation_request_id, actorUserId(), decision))
       },
       reportInteraction: async (id, type, status) => {
+        if (type === 'TRIAL_LESSON') throw new Error('Choose a trial date and time to schedule a trial.')
         const e = myEnquiry(id)
         must(S().reportInteraction(e.enquiry_id, actorUserId(), type, status))
         return { interaction_id: s(db().tuition_interactions.at(-1)!.interaction_id) }
       },
       updateInteractionStatus: async (id, status) => { const i = myInteraction(id); must(S().updateInteractionStatus(i.interaction_id, actorUserId(), status)) },
       confirmInteraction: async (id) => { const i = myInteraction(id); must(S().confirmInteraction(i.interaction_id, actorUserId())) },
-      // UNCONFIRMED in the database contract: who may dispute. The demo allows either party of the enquiry.
-      disputeInteraction: async (id) => { const i = myInteraction(id); must(S().disputeInteraction(i.interaction_id)) },
+      proposeTrialSchedule: async (id, at) => { const e = myEnquiry(id); must(S().proposeTrialSchedule(e.enquiry_id, actorUserId(), at)); return { interaction_id: s(db().tuition_interactions.at(-1)!.interaction_id) } },
+      replaceTrialSchedule: async (id, at) => { const i = myInteraction(id); must(S().replaceTrialSchedule(i.interaction_id, actorUserId(), at)) },
+      confirmTrialSchedule: async (id) => { const i = myInteraction(id); must(S().confirmTrialSchedule(i.interaction_id, actorUserId())) },
+      recordTrialOutcome: async (id, outcome) => { const i = myInteraction(id); must(S().recordTrialOutcome(i.interaction_id, actorUserId(), outcome)) },
+      // Disputes require durable DB history and server authorization, so the in-memory demo does not simulate them.
+      disputeInteraction: async () => { throw unsupported('Dispute case workflow') },
+      disputes: async () => { throw unsupported('Dispute case workflow') },
+      createDispute: async () => { throw unsupported('Dispute case workflow') },
+      respondToDispute: async () => { throw unsupported('Dispute case workflow') },
+      appealDispute: async () => { throw unsupported('Dispute case workflow') },
+      withdrawDispute: async () => { throw unsupported('Dispute case workflow') },
       writeReview: async (id, rating, text) => {
         const i = myInteraction(id)
         const pp = parent()
@@ -326,6 +340,8 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
         must(S().updateTutor(t.tutor_id, next))
         return { profile_status: db().tutor_profiles.find((x) => x.tutor_id === t.tutor_id)!.profile_status }
       },
+      uploadProfilePhoto: async () => { throw unsupported('Profile photo upload') },
+      deleteProfilePhoto: async () => { throw unsupported('Profile photo removal') },
       submitForReview: async () => {
         const t = tutor()
         must(S().submitForReview(t.tutor_id))
@@ -359,6 +375,7 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
         must(S().removeAvailability(a.availability_id))
       },
       submitVerification: async (input) => { must(S().submitVerification(tutor().tutor_id, input.verification_type, input.document_reference)) },
+      uploadVerification: async () => { throw new Error('File uploads are available when the local API is enabled.') },
     },
     admin: {
       tutorQueue: async (q): Promise<AdminQueueRow[]> => {
@@ -398,11 +415,46 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
         })
         return paged(rows, q, 20)
       },
+      trialPairCount: async () => {
+        admin()
+        const d = db()
+        const pairs = new Set(d.tuition_interactions.filter((i) => i.interaction_type === 'TRIAL_LESSON' && i.trial_scheduled_at)
+          .map((i) => { const e = d.enquiries.find((x) => x.enquiry_id === i.enquiry_id); return e ? `${e.parent_profile_id}:${e.tutor_id}` : '' }).filter(Boolean))
+        return { distinct_parent_tutor_pairs: pairs.size }
+      },
+      tutorTrialPairs: async (page): Promise<AdminTutorTrialPair[]> => {
+        admin()
+        const d = db()
+        const parentsByTutor = new Map<number, Set<number>>(d.tutor_profiles.map((t) => [t.tutor_id, new Set<number>()]))
+        for (const interaction of d.tuition_interactions) {
+          if (interaction.interaction_type !== 'TRIAL_LESSON' || !interaction.trial_scheduled_at) continue
+          const enquiry = d.enquiries.find((e) => e.enquiry_id === interaction.enquiry_id)
+          if (enquiry) parentsByTutor.get(enquiry.tutor_id)?.add(enquiry.parent_profile_id)
+        }
+        const rows = d.tutor_profiles.map((t): AdminTutorTrialPair => ({
+          tutor_id: s(t.tutor_id),
+          tutor_name: userName(t.user_id),
+          distinct_parent_tutor_pairs: parentsByTutor.get(t.tutor_id)?.size ?? 0,
+        })).sort((a, b) => b.distinct_parent_tutor_pairs - a.distinct_parent_tutor_pairs || a.tutor_name.localeCompare(b.tutor_name) || a.tutor_id.localeCompare(b.tutor_id))
+        return paged(rows, page, 20)
+      },
       decideVerification: async (id, status) => { admin(); must(S().reviewVerification(num(id, 'verification id'), status)) },
+      verificationDocumentUrl: async () => { throw new Error('Private document viewing is available when the local API is enabled.') },
       moderateProfile: async (id, decision, reason) => { admin(); must(S().moderateProfile(num(id, 'tutor id'), decision, reason ?? '')) },
       // DEMO: approving a profile publishes it in the same step, so there is no separate publish action to call.
       publishProfile: async () => { throw unsupported('A separate publish step') },
       moderateReview: async (id, decision, reason) => { admin(); must(S().moderateReview(num(id, 'review id'), decision, reason ?? '')) },
+      // DEMO: account, enquiry-overview and dispute administration exist only on the real API. Nothing is simulated.
+      accounts: async () => { admin(); throw unsupported('Account management') },
+      setAccountStatus: async () => { admin(); throw unsupported('Account management') },
+      enquiries: async () => { admin(); throw unsupported('The enquiry overview') },
+      disputes: async () => { admin(); throw unsupported('The dispute list') },
+      disputeCases: async () => { admin(); throw unsupported('Dispute case workflow') },
+      disputeCase: async () => { admin(); throw unsupported('Dispute case workflow') },
+      startDisputeReview: async () => { admin(); throw unsupported('Dispute case workflow') },
+      decideDispute: async () => { admin(); throw unsupported('Dispute case workflow') },
+      decideDisputeAppeal: async () => { admin(); throw unsupported('Dispute case workflow') },
+      createDisputeFromReport: async () => { admin(); throw unsupported('Dispute case workflow') },
     },
   }
 }

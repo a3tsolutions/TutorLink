@@ -1,9 +1,10 @@
 """The signed-in parent's students and contact preference. Identity comes only from the session cookie."""
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import Conn, require_role
+from app.schemas.reviews import MyReviewRowOut, MyReviewsQuery
 from app.schemas.students import ContactMethodInput, StudentCreatedOut, StudentInput, StudentRowOut
 from app.services import parent_service
 from app.services.auth_service import AuthenticatedUser
@@ -34,6 +35,14 @@ async def update_student(student_id: str, payload: StudentInput, user: ParentWri
 async def delete_student(student_id: str, user: ParentWriter, conn: Conn) -> Response:
     await parent_service.delete_student(conn, user, student_id)
     return Response(status_code=204)
+
+
+@router.get("/reviews", response_model=list[MyReviewRowOut])
+async def list_my_reviews(
+    query: Annotated[MyReviewsQuery, Query()], user: ParentReader, conn: Conn
+) -> list[dict[str, Any]]:
+    """Only the signed-in parent's own reviews. There is no id in the URL or the query to tamper with."""
+    return await parent_service.list_my_reviews(conn, user, query)
 
 
 @router.patch("/parent-profile", status_code=204)

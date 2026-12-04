@@ -7,16 +7,32 @@ from psycopg import AsyncConnection
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.db.connection import get_conn
+from app.core.storage import DocumentStorage, ProfilePhotoStorage
+from app.db.connection import get_conn, get_public_conn
 from app.services.auth_service import AuthenticatedUser, user_from_session_cookie
 
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 Conn = Annotated[AsyncConnection, Depends(get_conn)]
+PublicConn = Annotated[AsyncConnection, Depends(get_public_conn)]
 
 
 def get_app_settings(request: Request) -> Settings:
     return request.app.state.settings
+
+
+def get_storage(request: Request) -> DocumentStorage:
+    return request.app.state.storage
+
+
+Storage = Annotated[DocumentStorage, Depends(get_storage)]
+
+
+def get_profile_photo_storage(request: Request) -> ProfilePhotoStorage:
+    return request.app.state.profile_photo_storage
+
+
+ProfilePhotos = Annotated[ProfilePhotoStorage, Depends(get_profile_photo_storage)]
 
 
 async def verify_origin(request: Request) -> None:

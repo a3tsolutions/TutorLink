@@ -300,12 +300,31 @@ def test_parent_cannot_accept_or_decline(client: TestClient, rec: Recorder) -> N
 
 
 def test_either_party_can_send_a_message_but_not_an_empty_one(client: TestClient, who: Who, rec: Recorder) -> None:
+    rec.status = "Accepted"
     assert client.post("/v1/enquiries/5/responses", json={"response_type": "Message", "response_text": "Hello"}, headers=HEADERS).status_code == 204
     assert rec.seen("insert_response")["responder_user_id"] == PARENT_USER
     as_tutor(who)
     assert client.post("/v1/enquiries/5/responses", json={"response_type": "Message", "response_text": "Hi"}, headers=HEADERS).status_code == 204
     empty = client.post("/v1/enquiries/5/responses", json={"response_type": "Message", "response_text": "  "}, headers=HEADERS)
     assert empty.status_code == 422 and "response_text" in empty.json()["error"]["fields"]
+
+
+@pytest.mark.parametrize("status", ["Pending", "Declined", "Cancelled", "Closed"])
+def test_messages_are_only_for_accepted_enquiries(client: TestClient, who: Who, rec: Recorder, status: str) -> None:
+    rec.status = status
+    for tutor in (False, True):
+        if tutor:
+            as_tutor(who)
+        res = client.post("/v1/enquiries/5/responses", json={"response_type": "Message", "response_text": "Hello"}, headers=HEADERS)
+        assert res.status_code == 409 and "accepts" in res.json()["error"]["message"]
+    assert "insert_response" not in rec.names()
+
+
+def test_the_tutor_can_still_add_a_note_when_accepting_or_declining(client: TestClient, who: Who, rec: Recorder) -> None:
+    as_tutor(who)  # status is Pending
+    for kind in ("Accepted", "Declined"):
+        res = client.post("/v1/enquiries/5/responses", json={"response_type": kind, "response_text": "Note"}, headers=HEADERS)
+        assert res.status_code == 204
 
 
 def test_a_stranger_cannot_respond_and_cannot_tell_the_enquiry_exists(client: TestClient, who: Who, rec: Recorder) -> None:

@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
 
-from app.api.deps import Conn
+from app.api.deps import PublicConn
 from app.repositories import reference_data
 from app.schemas.reference import LevelSubjectOut, ReferenceDataOut
 
@@ -18,7 +18,7 @@ _CACHE_FIVE_MINUTES = "public, max-age=300"
 
 
 @router.get("/reference-data", response_model=ReferenceDataOut)
-async def get_reference_data(response: Response, conn: Conn) -> dict[str, Any]:
+async def get_reference_data(response: Response, conn: PublicConn) -> dict[str, Any]:
     data = await reference_data.get_reference_data(conn)
     response.headers["Cache-Control"] = _CACHE_FIVE_MINUTES
     return data
@@ -26,7 +26,7 @@ async def get_reference_data(response: Response, conn: Conn) -> dict[str, Any]:
 
 @router.get("/reference-data/subjects", response_model=list[LevelSubjectOut])
 async def list_subjects_for_level(
-    conn: Conn,
+    conn: PublicConn,
     response: Response,
     education_level: Annotated[EducationLevel, Query()],
 ) -> list[dict[str, Any]]:

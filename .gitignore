@@ -49,5 +49,11 @@ Thumbs.db
 
 # Local environment
 .envrc
+
 # Local database backup containing table data
 /database/tutorlink_db_schema_backup.sql
+.neon
+
+# Local database backups and review copies
+/database/backups/
+/database/_review/

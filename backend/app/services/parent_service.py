@@ -5,8 +5,9 @@ from psycopg import AsyncConnection
 from psycopg.errors import ForeignKeyViolation, RestrictViolation
 
 from app.core.errors import AppError
-from app.repositories import students
+from app.repositories import reviews, students
 from app.schemas.common import parse_id_or_404
+from app.schemas.reviews import MyReviewsQuery
 from app.schemas.students import ContactMethodInput, StudentInput
 from app.services.auth_service import AuthenticatedUser
 
@@ -92,3 +93,11 @@ async def set_contact_method(conn: AsyncConnection, user: AuthenticatedUser, pay
     parent_profile_id_of(user)
     if not await students.update_contact_method(conn, user_id=user.user_id, method=payload.preferred_contact_method):
         raise AppError(404, "not_found", "Your parent profile was not found.")
+
+
+async def list_my_reviews(conn: AsyncConnection, user: AuthenticatedUser, query: MyReviewsQuery) -> list[dict[str, Any]]:
+    """The reviews this parent wrote. The parent profile comes from the session, so no other parent's review is reachable.
+    Writing and hiding reviews are unchanged: the database still decides who may review which lesson."""
+    return await reviews.list_reviews_by_parent(
+        conn, parent_profile_id=parent_profile_id_of(user), limit=query.limit, offset=query.offset
+    )

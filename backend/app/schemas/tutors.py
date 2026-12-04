@@ -75,6 +75,8 @@ class TutorSearchRowOut(BaseModel):
     home_locality_id: Id | None = None
     home_locality_name: str | None = None
     distance_km: float | None = None
+    identity_status: str | None = None
+    qualification_status: str | None = None
 
 
 class OfferingRowOut(BaseModel):
@@ -131,6 +133,8 @@ class PublicTutorProfileOut(BaseModel):
     offers_tutor_home_tuition: bool
     home_locality_id: Id | None = None
     home_locality_name: str | None = None
+    identity_status: str | None = None
+    qualification_status: str | None = None
     languages: list[str]
     offerings: list[OfferingRowOut]
     fee_options: list[PublicFeeOptionOut]

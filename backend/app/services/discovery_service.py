@@ -12,10 +12,16 @@ from app.schemas.tutors import DEFAULT_DISTANCE_KM, SearchQuery
 
 _ID_TEXT = re.compile(r"^[0-9]{1,19}$")
 
+# Public routes only ever return published tutors, and the database (fn_tutor_profile_guard) refuses to publish a tutor
+# unless the latest identity AND qualification verification are both approved. The public database role cannot read
+# verification_records, so the status is stated here instead of being looked up. Without these two fields the frontend
+# showed "In progress" for every tutor.
+_PUBLISHED_VERIFICATION = {"identity_status": "approved", "qualification_status": "approved"}
+
 
 async def search(conn: AsyncConnection, query: SearchQuery) -> list[dict[str, Any]]:
     distance = query.max_distance_km if query.max_distance_km is not None else DEFAULT_DISTANCE_KM
-    return await public_tutors.search_tutors(
+    rows = await public_tutors.search_tutors(
         conn,
         mode=query.mode,
         locality_id=query.locality_id,
@@ -27,6 +33,7 @@ async def search(conn: AsyncConnection, query: SearchQuery) -> list[dict[str, An
         limit=query.limit,
         offset=query.offset,
     )
+    return [{**row, **_PUBLISHED_VERIFICATION} for row in rows]
 
 
 def _parse_tutor_id(raw: str) -> int:
@@ -42,4 +49,5 @@ def _parse_tutor_id(raw: str) -> int:
 
 
 async def get_public_profile(conn: AsyncConnection, raw_tutor_id: str) -> dict[str, Any]:
-    return await public_tutors.get_public_tutor_profile(conn, _parse_tutor_id(raw_tutor_id))
+    profile = await public_tutors.get_public_tutor_profile(conn, _parse_tutor_id(raw_tutor_id))
+    return {**profile, **_PUBLISHED_VERIFICATION}

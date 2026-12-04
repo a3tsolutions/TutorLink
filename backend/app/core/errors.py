@@ -71,6 +71,12 @@ def clean_validation_message(message: str) -> str:
     return message.removeprefix("Value error, ")
 
 
+# SQLSTATEs under which OUR triggers and functions raise messages written for people (23514 check_violation,
+# 23001 restrict_violation, 22023 invalid_parameter_value). A plain constraint failure carries a constraint name
+# and keeps the generic message.
+_READABLE_RULE_SQLSTATES = frozenset({"23514", "23001", "22023"})
+
+
 def _rule_message(error: PsycopgError) -> str | None:
     """The readable text of a business rule raised by one of OUR triggers (RAISE EXCEPTION ... check_violation).
 
@@ -97,7 +103,7 @@ def sqlstate_response(error: PsycopgError) -> JSONResponse:
         )
         return error_response(500, "internal", "An internal server error occurred.")
     status_code, code, message = mapped
-    if sqlstate == "23514":
+    if sqlstate in _READABLE_RULE_SQLSTATES:
         message = _rule_message(error) or message
     if status_code >= 500:
         logger.error(
