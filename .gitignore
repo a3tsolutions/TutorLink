@@ -46,6 +46,7 @@ Thumbs.db
 *.dump
 *.backup
 *.bak
+/database/db_descibe.txt
 
 # Local environment
 .envrc
