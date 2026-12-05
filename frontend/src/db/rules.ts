@@ -41,7 +41,7 @@ export function demoPublicationMissing(db: DB, t: TutorProfile): string[] {
   if (!db.tutor_offerings.some((x) => x.tutor_id === t.tutor_id)) missing.push('teaching offering (board, class, subject)')
   if (!db.tutor_fee_options.some((x) => x.tutor_id === t.tutor_id && x.is_active)) missing.push('active fee option')
   if (t.offers_home_tuition && !db.tutor_service_areas.some((x) => x.tutor_id === t.tutor_id)) missing.push('service area (home tuition)')
-  if (t.offers_tutor_home_tuition && !t.home_locality_id) missing.push('locality of tutor’s home')
+  if (t.offers_tutor_home_tuition && !t.tutor_home_area) missing.push('service area (tutor home tuition)')
   return missing
 }
 
@@ -56,7 +56,7 @@ export function tutorChecklist(db: DB, t: TutorProfile) {
     { key: 'languages', label: 'At least one teaching language', done: has('tutor_teaching_languages') },
     { key: 'fees', label: 'An active fee option', done: db.tutor_fee_options.some((f) => f.tutor_id === t.tutor_id && f.is_active) },
     { key: 'areas', label: 'Service area (needed for home tuition)', done: !t.offers_home_tuition || has('tutor_service_areas') },
-    { key: 'tutorHome', label: 'Your home locality (needed to teach at your place)', done: !t.offers_tutor_home_tuition || !!t.home_locality_id },
+    { key: 'tutorHome', label: 'Your home Service Area (needed to teach at your place)', done: !t.offers_tutor_home_tuition || !!t.tutor_home_area },
     { key: 'availability', label: 'Weekly availability', done: db.tutor_availability.some((a) => a.tutor_id === t.tutor_id && a.is_active) },
     { key: 'identity', label: 'Identity document approved', done: latest('identity') === 'approved', status: latest('identity') },
     { key: 'qualification', label: 'Qualification document approved', done: latest('qualification') === 'approved', status: latest('qualification') },
@@ -154,7 +154,7 @@ export function availabilityBlocker(db: DB, tutor_id: number, day: number, start
 }
 
 /** Profile edits that send a published profile back to review (fn_tutor_profile_guard). */
-export const IMPORTANT_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'home_locality_id'] as const
+export const IMPORTANT_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'tutor_home_area'] as const
 
 // ---------- offerings (add_tutor_offerings / remove_tutor_offerings / fn_offering_level_check / fn_offering_delete_guard) ----------
 export interface OfferingChange { board_id: number; from_grade_id: number; to_grade_id: number; subject_ids: number[] }

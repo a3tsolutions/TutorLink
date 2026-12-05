@@ -196,10 +196,6 @@ export default function TutorDashboard() {
         <Panel title="What you teach" sub="Changing boards, classes or subjects sends a published profile back to review.">
           <div className="space-y-4" key={e.tutor_id}>
             <OfferingsEditor edit={e} L={L} run={run} />
-            {e.offers_home_tuition && (
-              <LinkEditor legend="Service areas" options={L.localities.map((l) => ({ value: l.locality_id, label: l.locality_name }))} current={e.service_area_locality_ids}
-                onSave={async (ids) => (await run((a) => a.tutor.setServiceAreas(ids), 'Saved.')).ok} />
-            )}
             <LinkEditor legend="Teaching languages" options={L.languages.map((l) => ({ value: l.language_id, label: l.language_name }))} current={e.language_ids}
               onSave={async (ids) => (await run((a) => a.tutor.setLanguages(ids), 'Saved.')).ok} />
           </div>

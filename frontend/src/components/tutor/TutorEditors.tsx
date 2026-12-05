@@ -13,6 +13,8 @@ import type { ReferenceLookups } from '../../data/useReferenceData'
 import { FEE_UNIT_LABEL } from '../../db/queries'
 import { MODES, MODE_FLAG, MODE_LABEL } from '../../db/rules'
 import { useReportUnsaved } from '../../data/unsavedChanges'
+import { locationErrors, locationPatch, type LocationArea } from '../../data/locationAreas'
+import { LocationAreaFields } from './LocationAreaFields'
 import { useClientState } from '../../state/ClientState'
 import { formatDate, formatINR, timeLabel } from '../../lib/format'
 import { Button } from '../ui/Button'
@@ -34,7 +36,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
   const [v, setV] = useState(() => ({
     bio: edit.bio ?? '', qualifications_summary: edit.qualifications_summary, experience_years: String(toNumber(edit.experience_years) ?? 0),
     offers_home_tuition: edit.offers_home_tuition, offers_online_tuition: edit.offers_online_tuition, offers_tutor_home_tuition: edit.offers_tutor_home_tuition,
-    home_locality_id: edit.home_locality_id as Id | null,
+    tutor_home_area: edit.tutor_home_area, student_home_areas: edit.student_home_areas,
   }))
   const wasPublished = edit.profile_status === 'published'
 
@@ -43,14 +45,16 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     const exp = Number(v.experience_years)
     const patch: TutorProfilePatch = {}
     const bio = v.bio.trim() || null
-    const home = v.offers_tutor_home_tuition ? v.home_locality_id : null
+    const areas = locationPatch(v)
+    const key = (list: (LocationArea | null)[]) => JSON.stringify(list.map((a) => a && [a.service_area, a.locality_id, a.specific_area?.trim() || null]).sort())
     if (bio !== ((edit.bio ?? '').trim() || null)) patch.bio = bio
     if (v.qualifications_summary.trim() !== edit.qualifications_summary) patch.qualifications_summary = v.qualifications_summary.trim()
     if (exp !== toNumber(edit.experience_years)) patch.experience_years = exp
     if (v.offers_home_tuition !== edit.offers_home_tuition) patch.offers_home_tuition = v.offers_home_tuition
     if (v.offers_online_tuition !== edit.offers_online_tuition) patch.offers_online_tuition = v.offers_online_tuition
     if (v.offers_tutor_home_tuition !== edit.offers_tutor_home_tuition) patch.offers_tutor_home_tuition = v.offers_tutor_home_tuition
-    if (home !== (edit.home_locality_id ?? null)) patch.home_locality_id = home
+    if (areas.tutor_home_area !== undefined && key([areas.tutor_home_area]) !== key([edit.tutor_home_area])) patch.tutor_home_area = areas.tutor_home_area
+    if (areas.student_home_areas && key(areas.student_home_areas) !== key(edit.student_home_areas)) patch.student_home_areas = areas.student_home_areas
     return patch
   }
   // Typed edits are lost when the tab is left, so the dashboard asks first while this is true.
@@ -61,7 +65,10 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     if (v.experience_years.trim() === '' || !Number.isFinite(exp) || exp < 0) { notify('Enter years of experience (0 or more).', 'error'); return }
     const patch = changes()
     if (!Object.keys(patch).length) { notify('Nothing to save: no changes yet.', 'info'); return }
-    if (v.offers_tutor_home_tuition && !v.home_locality_id) { notify('Choose the locality of your home, or turn off “At tutor’s home”.', 'error'); return }
+    const problems = locationErrors(v)
+    // An empty student-home list may be saved on a draft; publication still requires one.
+    const problem = problems.tutor_home_area ?? (v.student_home_areas.length ? problems.student_home_areas : undefined)
+    if (problem) { notify(problem, 'error'); return }
     setBusy(true)
     const r = await run((api) => api.tutor.updateProfile(patch))
     setBusy(false)
@@ -128,13 +135,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
           )
         })}
       </div>
-      {v.offers_tutor_home_tuition && (
-        <div className="rise max-w-sm">
-          <SelectField label="Locality of your home" required value={v.home_locality_id ?? ''} onChange={(e) => setV({ ...v, home_locality_id: e.target.value || null })}>
-            <option value="">Select</option>{L.localities.map((l) => <option key={l.locality_id} value={l.locality_id}>{l.locality_name}</option>)}
-          </SelectField>
-        </div>
-      )}
+      <LocationAreaFields value={v} serviceAreas={L.serviceAreas} localities={L.localities} onChange={(p) => setV({ ...v, ...p })} />
       <Button loading={busy} onClick={() => void save()}>Save profile</Button>
       <ConfirmDialog open={confirmPhotoRemoval} title="Remove your profile photo?" confirm="Remove photo" tone="danger" onClose={() => setConfirmPhotoRemoval(false)} onConfirm={removePhoto}>
         Your photo will be removed from your profile. Legacy external URLs are not deleted from their host.
@@ -143,7 +144,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
   )
 }
 
-// ---------- languages and service areas ----------
+// ---------- languages ----------
 export function LinkEditor({ legend, options, current, onSave }: { legend: string; options: Opt<Id>[]; current: Id[]; onSave: (ids: Id[]) => Promise<boolean> }) {
   const [value, setValue] = useState(current)
   const [busy, setBusy] = useState(false)

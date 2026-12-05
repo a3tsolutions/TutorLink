@@ -8,7 +8,8 @@
  * get_reference_data(). Service areas and home localities use real reference localities.
  */
 import type { DB, TutorOffering, FeeUnit, TeachingMode, VerificationStatus, ProfileStatus, AccountStatus } from './schema'
-import { REF_BOARDS, REF_GRADES, REF_LANGUAGES, REF_LOCALITIES, REF_SUBJECTS, REF_SUBJECT_LEVELS } from './referenceData'
+import { REF_BOARDS, REF_GRADES, REF_LANGUAGES, REF_SUBJECTS, REF_SUBJECT_LEVELS } from './referenceData'
+import { DEMO_LOCALITIES } from './demoLocalities'
 
 const DAY = 86_400_000
 const ago = (days: number, hours = 10) => new Date(Date.now() - days * DAY + hours * 3_600_000 - 10 * 3_600_000).toISOString()
@@ -23,7 +24,15 @@ const byName = <T,>(rows: T[], pick: (r: T) => string, name: string, label: stri
 }
 const subj = (n: string) => byName(REF_SUBJECTS, (r) => r.subject_name, n, 'subject').subject_id
 const board = (n: string) => byName(REF_BOARDS, (r) => r.board_name, n, 'board').board_id
-const loc = (n: string) => byName(REF_LOCALITIES, (r) => r.locality_name, n, 'locality').locality_id
+const loc = (n: string) => byName(DEMO_LOCALITIES, (r) => r.locality_name, n, 'locality')
+/** Same carry-over as migration 010: keep the Locality only when it is the area's only one and is listed. */
+const areasOf = (names: string[]) => {
+  const rows = names.map(loc)
+  return [...new Set(rows.map((r) => r.city))].map((city) => {
+    const mine = rows.filter((r) => r.city === city)
+    return { service_area: city, locality_id: mine.length === 1 && mine[0].is_listed ? mine[0].locality_id : null, specific_area: null }
+  })
+}
 const lang = (n: string) => byName(REF_LANGUAGES, (r) => r.language_name, n, 'language').language_id
 /** Standard 1-12 by number. Grade ids are not contiguous, so always resolve through the name. */
 const gradeRow = (std: number) => byName(REF_GRADES, (r) => r.grade_name, `Standard ${std}`, 'grade')
@@ -174,7 +183,7 @@ function assertSeedIntegrity(db: DB): void {
   const has = (t: number, b: number | null, g: number | null, s: number) =>
     db.tutor_offerings.some((o) => o.tutor_id === t && (b === null || o.board_id === b) && (g === null || o.grade_id === g) && o.subject_id === s)
   for (const tp of db.tutor_profiles) {
-    if (tp.offers_tutor_home_tuition && tp.home_locality_id === null) fail(`tutor ${tp.tutor_id} offers tutor_home without home_locality_id`)
+    if (tp.offers_tutor_home_tuition && !tp.tutor_home_area) fail(`tutor ${tp.tutor_id} offers tutor_home without a Service Area`)
     for (const f of db.tutor_fee_options.filter((x) => x.tutor_id === tp.tutor_id && x.is_active)) {
       if (!has(tp.tutor_id, null, null, f.subject_id)) fail(`tutor ${tp.tutor_id} has an active fee for a subject with no offering`)
       const ok = f.teaching_mode === 'home' ? tp.offers_home_tuition : f.teaching_mode === 'online' ? tp.offers_online_tuition : tp.offers_tutor_home_tuition
@@ -192,7 +201,7 @@ function assertSeedIntegrity(db: DB): void {
 export function buildSeed(): DB {
   const db: DB = {
     grades: REF_GRADES.map((r) => ({ ...r })), education_boards: REF_BOARDS.map((r) => ({ ...r })), subjects: REF_SUBJECTS.map((r) => ({ ...r })),
-    subject_levels: REF_SUBJECT_LEVELS.map((r) => ({ ...r })), localities: REF_LOCALITIES.map((r) => ({ ...r })), languages: REF_LANGUAGES.map((r) => ({ ...r })),
+    subject_levels: REF_SUBJECT_LEVELS.map((r) => ({ ...r })), localities: DEMO_LOCALITIES.map((r) => ({ ...r })), languages: REF_LANGUAGES.map((r) => ({ ...r })),
     users: [
       { user_id: 1, full_name: 'Asha Rao', email: 'admin@demo.tutorlink', phone: null, password_hash: '', role: 'admin', account_status: 'active', created_at: ago(200) },
       { user_id: 2, full_name: 'Neha Verma', email: 'neha.v@demo.tutorlink', phone: '9800000002', password_hash: '', role: 'parent', account_status: 'active', created_at: ago(60) },
@@ -230,10 +239,10 @@ export function buildSeed(): DB {
     db.tutor_profiles.push({
       tutor_id, user_id, bio: t.bio, qualifications_summary: t.quals, experience_years: t.exp, photo_url: null,
       offers_home_tuition: t.home, offers_online_tuition: t.online,
-      offers_tutor_home_tuition: !!t.tutorHome, home_locality_id: t.tutorHome ? loc(t.tutorHome) : null, profile_status: t.status, time_zone: 'Asia/Kolkata', submitted_for_review_at: submitted,
+      offers_tutor_home_tuition: !!t.tutorHome, tutor_home_area: t.tutorHome ? areasOf([t.tutorHome])[0] : null, profile_status: t.status, time_zone: 'Asia/Kolkata', submitted_for_review_at: submitted,
     })
     db.tutor_offerings.push(...expandOffering(tutor_id, t.offerings))
-    t.areas.forEach((a) => db.tutor_service_areas.push({ tutor_id, locality_id: loc(a) }))
+    areasOf(t.areas).forEach((a) => db.tutor_service_areas.push({ tutor_id, ...a }))
     t.languages.forEach((l) => db.tutor_teaching_languages.push({ tutor_id, language_id: lang(l) }))
     t.fees.forEach(([s, mode, amount, unit]) => db.tutor_fee_options.push({ fee_option_id: fee++, tutor_id, subject_id: subj(s), teaching_mode: mode, amount_inr: amount, fee_unit: unit, is_active: true }))
     t.slots.forEach(([d, s, e]) => db.tutor_availability.push({ availability_id: slot++, tutor_id, day_of_week: d, start_time: s, end_time: e, is_active: true }))

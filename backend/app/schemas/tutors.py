@@ -59,6 +59,18 @@ class SearchQuery(BaseModel):
         return min(max(value, 0), OFFSET_MAX)
 
 
+class PublicLocationOut(BaseModel):
+    """One place a tutor teaches in: Service Area, then the optional Locality and Specific Area / Landmark.
+
+    The Specific Area is public by product decision (2026-12-05); migration 011 is where it is read.
+    """
+
+    service_area: str
+    locality_id: Id | None = None
+    locality_name: str | None = None
+    specific_area: str | None = None
+
+
 class TutorSearchRowOut(BaseModel):
     tutor_id: Id
     full_name: str
@@ -77,6 +89,8 @@ class TutorSearchRowOut(BaseModel):
     distance_km: float | None = None
     identity_status: str | None = None
     qualification_status: str | None = None
+    tutor_home_area: PublicLocationOut | None = None
+    student_home_areas: list[PublicLocationOut] = Field(default_factory=list)
 
 
 class OfferingRowOut(BaseModel):
@@ -98,7 +112,7 @@ class PublicFeeOptionOut(BaseModel):
 
 
 class PublicServiceAreaOut(BaseModel):
-    locality_id: Id
+    locality_id: Id | None = None  # a Service Area chosen without a Locality; locality_name then repeats the area
     locality_name: str
     city: str
 
@@ -135,6 +149,8 @@ class PublicTutorProfileOut(BaseModel):
     home_locality_name: str | None = None
     identity_status: str | None = None
     qualification_status: str | None = None
+    tutor_home_area: PublicLocationOut | None = None
+    student_home_areas: list[PublicLocationOut] = Field(default_factory=list)
     languages: list[str]
     offerings: list[OfferingRowOut]
     fee_options: list[PublicFeeOptionOut]

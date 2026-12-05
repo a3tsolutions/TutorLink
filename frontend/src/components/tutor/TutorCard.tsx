@@ -4,6 +4,7 @@ import { Clock, GraduationCap, Heart, MapPin, School } from 'lucide-react'
 import { apiIsLive, type Id, type TeachingMode } from '../../api'
 import { DAYS, TEACHING_MODES } from '../../data/discovery'
 import { daysSummary as summarizeDays, gradeRange, lowestFee, monthlyEstimate, type TutorModel } from '../../data/tutorModel'
+import { describePlace } from '../../data/locationAreas'
 import { useClientState } from '../../state/ClientState'
 import { ModeIcon, MODE_SHORT } from '../ui/Mode'
 import { feeText, formatINR, years } from '../../lib/format'
@@ -48,7 +49,7 @@ export function TutorCard({ tutor: t, matchScore, mode }: { tutor: TutorModel; m
   const { compare, toggleCompare } = useClientState()
   const inCompare = compare.includes(t.tutor_id)
   const fee = lowestFee(t, mode)
-  const areas = t.service_areas.map((l) => l.locality_name)
+  const areas = t.student_home_areas.map(describePlace)
   const offers: Record<TeachingMode, boolean> = { home: t.offers_home_tuition, online: t.offers_online_tuition, tutor_home: t.offers_tutor_home_tuition }
   return (
     <article className="card card-hover group relative flex min-w-0 flex-col p-5">
@@ -76,8 +77,8 @@ export function TutorCard({ tutor: t, matchScore, mode }: { tutor: TutorModel; m
       <dl className="mt-3 grid gap-1.5 text-sm">
         <Row icon={GraduationCap} label="Experience and qualifications">{years(t.experience_years)} · {t.qualifications_summary}</Row>
         {t.hasSummary && t.boards.length > 0 && <Row icon={School} label="Boards and classes">{t.boards.map((b) => b.board_name).join(', ')} · {gradeRange(t.grades)}</Row>}
-        {areas.length > 0 && <Row icon={MapPin} label="Areas">{areas.slice(0, 2).join(', ')}{areas.length > 2 && ` +${areas.length - 2} more`}</Row>}
-        {t.home_locality_name && <Row icon={School} label="Tutor’s home">Teaches at home in {t.home_locality_name}</Row>}
+        {areas.length > 0 && <Row icon={MapPin} label="Areas">Travels to {areas.slice(0, 2).join('; ')}{areas.length > 2 && ` +${areas.length - 2} more`}</Row>}
+        {t.tutor_home_area && <Row icon={School} label="Tutor’s home">Teaches at home in {describePlace(t.tutor_home_area)}</Row>}
         {t.hasSummary && <Row icon={Clock} label="Available">{daysSummary(t)}</Row>}
       </dl>
 

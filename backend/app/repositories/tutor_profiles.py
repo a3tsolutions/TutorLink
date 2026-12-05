@@ -1,4 +1,4 @@
-"""SQL for the signed-in tutor's own data: tutor_profiles, tutor_teaching_languages, tutor_service_areas, and the
+"""SQL for the signed-in tutor's own data: tutor_profiles, tutor_teaching_languages, tutor_location_areas, and the
 functions get_tutor_dashboard, get_tutor_profile_for_edit, get_tutor_offering_rows, add_tutor_offerings and
 remove_tutor_offerings.
 
@@ -18,7 +18,6 @@ EDITABLE_COLUMNS = (
     "offers_home_tuition",
     "offers_online_tuition",
     "offers_tutor_home_tuition",
-    "home_locality_id",
 )
 
 
@@ -174,20 +173,49 @@ async def delete_languages_not_in(conn: AsyncConnection, tutor_id: int, keep_ids
         )
 
 
-async def insert_service_areas(conn: AsyncConnection, tutor_id: int, locality_ids: list[int]) -> None:
-    if not locality_ids:
-        return
+async def list_service_areas(conn: AsyncConnection) -> set[str]:
     async with conn.cursor() as cur:
-        await cur.execute(
-            "INSERT INTO tutor_service_areas (tutor_id, locality_id) "
-            "SELECT %s, unnest(%s::bigint[]) ON CONFLICT DO NOTHING",
-            (tutor_id, locality_ids),
-        )
+        await cur.execute("SELECT service_area FROM service_areas")
+        return {r[0] for r in await cur.fetchall()}
 
 
-async def delete_service_areas_not_in(conn: AsyncConnection, tutor_id: int, keep_ids: list[int]) -> None:
+async def listed_localities(conn: AsyncConnection, locality_ids: list[int]) -> dict[int, str]:
+    """{locality_id: Service Area} for those ids that may be selected."""
     async with conn.cursor() as cur:
         await cur.execute(
-            "DELETE FROM tutor_service_areas WHERE tutor_id = %s AND NOT (locality_id = ANY(%s::bigint[]))",
-            (tutor_id, keep_ids),
+            "SELECT locality_id, city FROM localities WHERE is_listed AND is_active AND locality_id = ANY(%s::bigint[])",
+            (locality_ids,),
         )
+        return {r[0]: r[1] for r in await cur.fetchall()}
+
+
+async def replace_location_areas(
+    conn: AsyncConnection, tutor_id: int, mode: str, areas: list[tuple[str, int | None, str | None]]
+) -> None:
+    """Makes the tutor's areas for one mode exactly `areas`: (service_area, locality_id, specific_area).
+    Removal comes first (only one tutor_home row is allowed); kept rows are updated in place."""
+    async with conn.cursor() as cur:
+        await cur.execute(
+            "DELETE FROM tutor_location_areas WHERE tutor_id = %s AND mode = %s AND NOT (service_area = ANY(%s::text[]))",
+            (tutor_id, mode, [a[0] for a in areas]),
+        )
+        for area in areas:
+            await cur.execute(
+                "INSERT INTO tutor_location_areas (tutor_id, mode, service_area, locality_id, specific_area) "
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (tutor_id, mode, service_area) "
+                "DO UPDATE SET locality_id = EXCLUDED.locality_id, specific_area = EXCLUDED.specific_area",
+                (tutor_id, mode, *area),
+            )
+
+
+async def get_mode_area_state(conn: AsyncConnection, tutor_id: int) -> tuple[bool, bool, bool]:
+    """(offers_home_tuition, offers_tutor_home_tuition, has a tutor-home area)."""
+    async with conn.cursor() as cur:
+        await cur.execute(
+            "SELECT offers_home_tuition, offers_tutor_home_tuition, EXISTS (SELECT 1 FROM tutor_location_areas a "
+            "WHERE a.tutor_id = p.tutor_id AND a.mode = 'tutor_home') FROM tutor_profiles p WHERE tutor_id = %s",
+            (tutor_id,),
+        )
+        row = await cur.fetchone()
+    assert row is not None
+    return row[0], row[1], row[2]

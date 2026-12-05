@@ -105,7 +105,6 @@ export interface TutorLinkApi {
     /** remove_tutor_offerings */
     removeOfferings(change: OfferingChange): Promise<OfferingChangeResult>
     setLanguages(languageIds: Id[]): Promise<void>
-    setServiceAreas(localityIds: Id[]): Promise<void>
     addFeeOption(input: FeeOptionInput): Promise<EditableFeeOption>
     setFeeOptionActive(feeOptionId: Id, active: boolean): Promise<void>
     addSlot(input: SlotInput): Promise<EditableSlot>
@@ -218,7 +217,6 @@ export function createHttpApi(): TutorLinkApi {
       addOfferings: (c) => http.post('/me/tutor/offerings', c),
       removeOfferings: (c) => http.post('/me/tutor/offerings/remove', c),
       setLanguages: (ids) => http.put('/me/tutor/languages', { language_ids: ids }),
-      setServiceAreas: (ids) => http.put('/me/tutor/service-areas', { locality_ids: ids }),
       addFeeOption: (input) => http.post('/me/tutor/fee-options', input),
       setFeeOptionActive: (id, active) => http.patch(`/me/tutor/fee-options/${enc(id)}`, { is_active: active }),
       addSlot: (input) => http.post('/me/tutor/availability', input),

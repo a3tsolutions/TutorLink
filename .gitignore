@@ -47,6 +47,8 @@ Thumbs.db
 *.backup
 *.bak
 /database/db_descibe.txt
+/database/live_schema_20261205.sql
+*.csv
 
 # Local environment
 .envrc

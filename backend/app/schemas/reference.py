@@ -35,6 +35,7 @@ class LocalityOut(BaseModel):
     locality_id: Id
     locality_name: str
     city: str
+    is_listed: bool = False  # only listed localities are offered in the tutor's Service Area fields
 
 
 class ReferenceDataOut(BaseModel):
@@ -43,6 +44,7 @@ class ReferenceDataOut(BaseModel):
     subjects: list[SubjectRefOut]
     languages: list[LanguageOut]
     localities: list[LocalityOut]
+    service_areas: list[str] = []
 
 
 class LevelSubjectOut(BaseModel):

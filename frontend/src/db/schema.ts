@@ -37,7 +37,9 @@ export const ONGOING_STATUSES: OngoingStatus[] = ['Not Started', 'Active', 'Comp
 export interface Grade { grade_id: number; grade_name: string; sort_order: number; education_level: EducationLevel }
 export interface EducationBoard { board_id: number; board_name: string; is_active: boolean }
 export interface Subject { subject_id: number; subject_name: string; is_active: boolean }
-export interface Locality { locality_id: number; locality_name: string; city: string; is_active: boolean }
+export interface Locality { locality_id: number; locality_name: string; city: string; is_active: boolean; is_listed?: boolean }
+/** One Service Area (localities.city) for an in-person mode, with an optional Locality and landmark. */
+export interface DemoArea { service_area: string; locality_id: number | null; specific_area: string | null }
 /** Which levels a subject is taught at. Mathematics and English have both; the rest have one. PK (subject_id, education_level). */
 export interface SubjectLevel { subject_id: number; education_level: EducationLevel }
 export interface Language { language_id: number; language_name: string }
@@ -69,8 +71,8 @@ export interface TutorProfile {
   offers_online_tuition: boolean
   /** Lessons at the tutor's own home */
   offers_tutor_home_tuition: boolean
-  /** Where the tutor's home is; required when offers_tutor_home_tuition (v4 column name: home_locality_id) */
-  home_locality_id: number | null
+  /** Where the tutor's home is; required when offers_tutor_home_tuition */
+  tutor_home_area: DemoArea | null
   profile_status: ProfileStatus
   time_zone: string
   submitted_for_review_at: string | null
@@ -84,7 +86,7 @@ export interface TutorProfile {
  * Invariant: the subject must exist in subject_levels for the grade's education_level.
  */
 export interface TutorOffering { tutor_id: number; board_id: number; grade_id: number; subject_id: number }
-export interface TutorServiceArea { tutor_id: number; locality_id: number }
+export interface TutorServiceArea extends DemoArea { tutor_id: number }
 export interface TutorTeachingLanguage { tutor_id: number; language_id: number }
 
 export interface TutorAvailability {

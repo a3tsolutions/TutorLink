@@ -56,6 +56,15 @@ async def search_tutors(
         return await cur.fetchall()
 
 
+async def get_public_tutor_locations(conn: AsyncConnection, tutor_ids: list[int]) -> list[dict[str, Any]]:
+    """Service Area, Locality and Specific Area of published tutors (migration 011), for the modes they offer now."""
+    if not tutor_ids:
+        return []
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute("SELECT * FROM get_public_tutor_locations(%s::bigint[])", (tutor_ids,))
+        return await cur.fetchall()
+
+
 async def get_public_tutor_profile(conn: AsyncConnection, tutor_id: int) -> dict[str, Any]:
     """Raises SQLSTATE TL404 (mapped to HTTP 404) when the tutor is unpublished, suspended or missing."""
     async with conn.cursor() as cur:

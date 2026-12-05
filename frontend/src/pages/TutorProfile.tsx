@@ -105,6 +105,18 @@ function Reviews({ reviews, avg, count }: { reviews: PublicReview[]; avg: number
   )
 }
 
+/** One place a tutor teaches in: Service Area as the heading, then the Locality and the Specific Area / Landmark on their own lines. */
+function PlaceCard({ place }: { place: { service_area: string; locality_name?: string | null; specific_area?: string | null } }) {
+  const landmark = place.specific_area?.trim()
+  return (
+    <li className="min-w-0 rounded-xl border border-line bg-white p-3.5">
+      <p className="wrap-safe font-bold text-forest-deep">{place.service_area}</p>
+      {place.locality_name && <p className="wrap-safe mt-0.5 text-sm font-semibold">{place.locality_name}</p>}
+      {landmark && <p className="wrap-safe mt-1 flex items-start gap-1.5 text-sm"><MapPin className="mt-[3px] size-3.5 shrink-0 text-forest" aria-hidden />{landmark}</p>}
+    </li>
+  )
+}
+
 export default function TutorProfile() {
   const { id = '' } = useParams()
   const tid = idOrNull(id)
@@ -221,18 +233,22 @@ export default function TutorProfile() {
           </Section>
 
           <Section title="Areas and languages">
-            <div className="grid gap-5 sm:grid-cols-3">
+            <div className="space-y-6">
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm font-bold"><MapPin className="size-4 text-forest" />Travels to</p>
-                <p className="wrap-safe mt-1">{t.offers_home_tuition ? t.service_areas.map((l) => l.locality_name).join(', ') || '—' : 'Doesn’t travel to students'}</p>
+                {t.offers_home_tuition && t.student_home_areas.length > 0
+                  ? <ul className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{t.student_home_areas.map((a) => <PlaceCard key={a.service_area} place={a} />)}</ul>
+                  : <p className="wrap-safe mt-1">{t.offers_home_tuition ? '—' : 'Doesn’t travel to students'}</p>}
               </div>
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 text-sm font-bold"><School className="size-4 text-forest" />Teaches at own home</p>
-                <p className="wrap-safe mt-1">{t.home_locality_name ? `Yes, in ${t.home_locality_name}` : 'No'}</p>
-              </div>
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 text-sm font-bold"><Languages className="size-4 text-forest" />Teaches in</p>
-                <p className="wrap-safe mt-1">{t.languages.join(', ') || '—'}</p>
+              <div className="grid gap-6 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-bold"><School className="size-4 text-forest" />Teaches at own home</p>
+                  {t.tutor_home_area ? <ul className="mt-2"><PlaceCard place={t.tutor_home_area} /></ul> : <p className="wrap-safe mt-1">No</p>}
+                </div>
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-bold"><Languages className="size-4 text-forest" />Teaches in</p>
+                  <p className="wrap-safe mt-1">{t.languages.join(', ') || '—'}</p>
+                </div>
               </div>
             </div>
           </Section>

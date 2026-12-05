@@ -7,17 +7,17 @@ import { ADMIN_USER_ID, buildSeed } from './seed'
 import * as R from './rules'
 import type {
   CancellationStatus, ContactMethod, DB, InteractionStatus, InteractionType, ModerationDecision, ReviewDecision,
-  TeachingMode, FeeUnit, TutorProfile, VerificationType, AccountStatus,
+  TeachingMode, FeeUnit, TutorProfile, VerificationType, AccountStatus, DemoArea,
 } from './schema'
 import { clearDemoData, load, save } from '../lib/storage'
 import { useClientState } from '../state/ClientState'
 
 export type { ToastKind } from '../state/ClientState'
 export interface Session { parentUserId: number; tutorUserId: number; adminUserId: number }
-export type LinkKind = 'areas' | 'languages'
+export type LinkKind = 'languages'
 
 const LINK_TABLE = {
-  areas: ['tutor_service_areas', 'locality_id'], languages: ['tutor_teaching_languages', 'language_id'],
+  languages: ['tutor_teaching_languages', 'language_id'],
 } as const
 
 /**
@@ -25,8 +25,8 @@ const LINK_TABLE = {
  * Bumping it makes the app ignore data saved under an older key: demo users start again from the seed.
  * Only the old DB key is removed; nothing else in localStorage is touched.
  */
-const DB_KEY = 'db:v3'
-const OLD_DB_KEYS = ['db:v2', 'db:v1']
+const DB_KEY = 'db:v4'
+const OLD_DB_KEYS = ['db:v3', 'db:v2', 'db:v1']
 const DEFAULT_SESSION: Session = { parentUserId: 2, tutorUserId: 104, adminUserId: ADMIN_USER_ID }
 const now = () => new Date().toISOString()
 const nextId = <T,>(rows: T[], key: keyof T) => rows.reduce((m, r) => Math.max(m, Number(r[key])), 0) + 1
@@ -35,7 +35,7 @@ const nextId = <T,>(rows: T[], key: keyof T) => rows.reduce((m, r) => Math.max(m
 function isCurrentDb(x: unknown): x is DB {
   const d = x as Partial<DB> | null
   return !!d && Array.isArray(d.tutor_offerings) && Array.isArray(d.subject_levels) && Array.isArray(d.tutor_profiles)
-    && d.tutor_profiles.every((t) => 'home_locality_id' in t) && d.grades?.[0] !== undefined && 'education_level' in d.grades[0]
+    && d.tutor_profiles.every((t) => 'tutor_home_area' in t) && d.grades?.[0] !== undefined && 'education_level' in d.grades[0]
 }
 function loadDb(): DB {
   try { OLD_DB_KEYS.forEach((k) => localStorage.removeItem('tutorlink:' + k)) } catch { /* storage unavailable */ }
@@ -45,8 +45,8 @@ function loadDb(): DB {
 
 export interface NewTutorInput {
   full_name: string; email: string; phone: string; bio: string; qualifications_summary: string; experience_years: number
-  offers_home_tuition: boolean; offers_online_tuition: boolean; offers_tutor_home_tuition: boolean; home_locality_id: number | null
-  offerings: R.OfferingChange[]; locality_ids: number[]; language_ids: number[]
+  offers_home_tuition: boolean; offers_online_tuition: boolean; offers_tutor_home_tuition: boolean; tutor_home_area: DemoArea | null
+  offerings: R.OfferingChange[]; student_home_areas: DemoArea[]; language_ids: number[]
   fee: { subject_id: number; teaching_mode: TeachingMode; amount_inr: number; fee_unit: FeeUnit }
   slots: { day_of_week: number; start_time: string; end_time: string }[]
 }
@@ -265,13 +265,16 @@ function useStoreValue() {
     }, 'Thanks — your review is published.'),
 
     // ---------- tutor ----------
-    updateTutor: (tutor_id: number, patch: Partial<Pick<TutorProfile, typeof R.IMPORTANT_FIELDS[number]>>) => {
+    updateTutor: (tutor_id: number, input: Partial<Pick<TutorProfile, typeof R.IMPORTANT_FIELDS[number]>> & { student_home_areas?: DemoArea[] }) => {
+      const { student_home_areas, ...patch } = input
       let sentBack = false
       const ok = run((d) => {
         const t = d.tutor_profiles.find((x) => x.tutor_id === tutor_id)!
         const next = { ...t, ...patch }
         if (!R.MODES.some((m) => R.offersMode(next, m))) return 'Offer at least one way of teaching: student’s home, your home or online.'
-        if (next.offers_tutor_home_tuition && !next.home_locality_id) return 'Choose the locality of your home to teach there.'
+        if (next.offers_tutor_home_tuition && !next.tutor_home_area) return 'Choose the Service Area of your home to teach there.'
+        const areas = [...(student_home_areas ?? []), ...(patch.tutor_home_area ? [patch.tutor_home_area] : [])]
+        if (areas.some((a) => a.locality_id !== null && !d.localities.some((l) => l.locality_id === a.locality_id && l.city === a.service_area && l.is_listed))) return 'Choose a Locality within its Service Area.'
         if (!next.qualifications_summary.trim()) return 'Qualifications summary cannot be empty.'
         if (next.experience_years < 0) return 'Experience cannot be negative.'
         for (const mode of R.MODES) {
@@ -279,9 +282,11 @@ function useStoreValue() {
             return `Turn off your “${R.MODE_LABEL[mode]}” fee options before turning off that way of teaching.`
           }
         }
-        const changed = R.IMPORTANT_FIELDS.some((k) => next[k] !== t[k])
+        const place = (a: DemoArea | null) => JSON.stringify(a && [a.service_area, a.locality_id])
+        const changed = R.IMPORTANT_FIELDS.some((k) => (k === 'tutor_home_area' ? next.offers_tutor_home_tuition && place(next[k]) !== place(t[k]) : next[k] !== t[k]))
         if (t.profile_status === 'published' && changed) { next.profile_status = 'pending_review'; next.submitted_for_review_at = now(); sentBack = true }
         Object.assign(t, next)
+        if (student_home_areas) d.tutor_service_areas = [...d.tutor_service_areas.filter((a) => a.tutor_id !== tutor_id), ...student_home_areas.map((a) => ({ tutor_id, ...a }))]
       })
       if (ok) notify(sentBack ? 'Saved. Important changes send a published profile back to review, so it is hidden until approved.' : 'Profile saved.', sentBack ? 'info' : 'success')
       return ok
@@ -425,7 +430,7 @@ function useStoreValue() {
         userId = nextId(d.users, 'user_id')
         d.users.push({ user_id: userId, full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone.trim() || null, password_hash: '', role: 'tutor', account_status: 'active', created_at: now() })
         d.tutor_profiles.push({ tutor_id: nextId(d.tutor_profiles, 'tutor_id'), user_id: userId, bio: null, qualifications_summary: '', experience_years: 0, photo_url: null,
-          offers_home_tuition: false, offers_online_tuition: false, offers_tutor_home_tuition: false, home_locality_id: null, profile_status: 'draft', time_zone: 'Asia/Kolkata', submitted_for_review_at: null })
+          offers_home_tuition: false, offers_online_tuition: false, offers_tutor_home_tuition: false, tutor_home_area: null, profile_status: 'draft', time_zone: 'Asia/Kolkata', submitted_for_review_at: null })
       }, 'Account created.')
       if (ok) setSession((s) => ({ ...s, tutorUserId: userId }))
       return ok ? userId : null
@@ -440,13 +445,13 @@ function useStoreValue() {
         d.users.push({ user_id, full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone.trim() || null, password_hash: '', role: 'tutor', account_status: 'active', created_at: now() })
         d.tutor_profiles.push({ tutor_id: tutorId, user_id, bio: f.bio.trim(), qualifications_summary: f.qualifications_summary.trim(), experience_years: f.experience_years, photo_url: null,
           offers_home_tuition: f.offers_home_tuition, offers_online_tuition: f.offers_online_tuition,
-          offers_tutor_home_tuition: f.offers_tutor_home_tuition, home_locality_id: f.offers_tutor_home_tuition ? f.home_locality_id : null, profile_status: submit ? 'pending_review' : 'draft', time_zone: 'Asia/Kolkata', submitted_for_review_at: submit ? now() : null })
+          offers_tutor_home_tuition: f.offers_tutor_home_tuition, tutor_home_area: f.offers_tutor_home_tuition ? f.tutor_home_area : null, profile_status: submit ? 'pending_review' : 'draft', time_zone: 'Asia/Kolkata', submitted_for_review_at: submit ? now() : null })
         for (const c of f.offerings) {
           const res = R.expandOfferingChange(d, tutorId, c)
           if ('error' in res) return res.error
           d.tutor_offerings.push(...res.rows.filter((o) => !d.tutor_offerings.some((x) => x.tutor_id === o.tutor_id && x.board_id === o.board_id && x.grade_id === o.grade_id && x.subject_id === o.subject_id)))
         }
-        f.locality_ids.forEach((v) => d.tutor_service_areas.push({ tutor_id: tutorId, locality_id: v }))
+        f.student_home_areas.forEach((a) => d.tutor_service_areas.push({ tutor_id: tutorId, ...a }))
         f.language_ids.forEach((v) => d.tutor_teaching_languages.push({ tutor_id: tutorId, language_id: v }))
         d.tutor_fee_options.push({ fee_option_id: nextId(d.tutor_fee_options, 'fee_option_id'), tutor_id: tutorId, ...f.fee, is_active: true })
         f.slots.forEach((s) => d.tutor_availability.push({ availability_id: nextId(d.tutor_availability, 'availability_id'), tutor_id: tutorId, ...s, is_active: true }))

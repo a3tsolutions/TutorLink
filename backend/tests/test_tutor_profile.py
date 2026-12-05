@@ -28,8 +28,8 @@ DASHBOARD = {
 EDIT = {
     "tutor_id": 900, "bio": "Hi", "qualifications_summary": "B.Sc", "experience_years": 3.5, "photo_url": None,
     "offers_home_tuition": True, "offers_online_tuition": False, "offers_tutor_home_tuition": False,
-    "home_locality_id": None, "time_zone": "Asia/Kolkata", "profile_status": "published",
-    "language_ids": [1, 2], "service_area_locality_ids": [7],
+    "tutor_home_area": None, "time_zone": "Asia/Kolkata", "profile_status": "published",
+    "language_ids": [1, 2], "student_home_areas": [{"service_area": "Mumbai", "locality_id": 7, "specific_area": None}],
     "fee_options": [{"fee_option_id": 5, "subject_id": 12, "subject_name": "Maths", "teaching_mode": "home",
                      "amount_inr": 500, "fee_unit": "hour", "is_active": True}],
     "availability": [{"availability_id": 8, "day_of_week": 1, "start_time": "16:00:00", "end_time": "18:00:00", "is_active": True}],
@@ -39,7 +39,6 @@ EDIT = {
 FULL_PATCH = {
     "bio": "  Maths tutor ", "qualifications_summary": "B.Sc Maths", "experience_years": 4,
     "offers_home_tuition": True, "offers_online_tuition": False, "offers_tutor_home_tuition": False,
-    "home_locality_id": None,
 }
 CHANGE = {"board_id": 1, "from_grade_id": 3, "to_grade_id": 5, "subject_ids": [12, 13, 12]}
 
@@ -51,6 +50,7 @@ class Recorder:
         self.submit_result: str | None = "pending_review"
         self.current_status: str | None = "pending_review"
         self.update_status = "draft"
+        self.state = (True, False, False)  # offers home, offers tutor home, has a tutor-home area
 
     def seen(self, name: str) -> dict[str, Any]:
         return next(args for call, args in self.calls if call == name)
@@ -83,8 +83,10 @@ def rec(monkeypatch) -> Recorder:
     record("remove_tutor_offerings", 2)
     record("insert_languages")
     record("delete_languages_not_in")
-    record("insert_service_areas")
-    record("delete_service_areas_not_in")
+    record("list_service_areas", {"Mumbai", "Thane"})
+    record("listed_localities", {7: "Mumbai", 8: "Thane"})
+    record("replace_location_areas")
+    record("get_mode_area_state", lambda: r.state)
     return r
 
 
@@ -112,7 +114,6 @@ WRITES = [
     ("post", "/v1/me/tutor/offerings", CHANGE),
     ("post", "/v1/me/tutor/offerings/remove", CHANGE),
     ("put", "/v1/me/tutor/languages", {"language_ids": [1]}),
-    ("put", "/v1/me/tutor/service-areas", {"locality_ids": [7]}),
 ]
 
 
@@ -160,7 +161,7 @@ def test_profile_for_edit_returns_ids_as_strings_and_no_extra_columns(client: Te
     res = client.get("/v1/me/tutor/profile")
     assert res.status_code == 200
     body = res.json()
-    assert body["tutor_id"] == "900" and body["language_ids"] == ["1", "2"] and body["service_area_locality_ids"] == ["7"]
+    assert body["tutor_id"] == "900" and body["language_ids"] == ["1", "2"] and body["student_home_areas"][0]["locality_id"] == "7"
     assert body["fee_options"][0]["fee_option_id"] == "5" and body["availability"][0]["availability_id"] == "8"
     assert body["offering_rows"][0]["board_id"] == "1"
     assert "user_id" not in body
@@ -199,9 +200,9 @@ def test_patch_cannot_set_status_or_other_peoples_ids(client: TestClient, rec: R
 
 
 def test_patch_can_clear_nullable_fields_but_not_required_ones(client: TestClient, rec: Recorder) -> None:
-    ok = client.patch("/v1/me/tutor/profile", json={"bio": None, "home_locality_id": None}, headers=HEADERS)
+    ok = client.patch("/v1/me/tutor/profile", json={"bio": None}, headers=HEADERS)
     assert ok.status_code == 200
-    assert rec.seen("update_tutor_profile")["args"] == (900, {"bio": None, "home_locality_id": None})
+    assert rec.seen("update_tutor_profile")["args"] == (900, {"bio": None})
     for field in ("qualifications_summary", "experience_years", "offers_home_tuition"):
         res = client.patch("/v1/me/tutor/profile", json={field: None}, headers=HEADERS)
         assert res.status_code == 422, field
@@ -221,6 +222,7 @@ def test_out_of_range_values_are_rejected(client: TestClient, rec: Recorder, bod
 
 def test_first_save_creates_the_profile_for_the_session_user(client: TestClient, who: Who, rec: Recorder, conn: FakeConn) -> None:
     who.user = make_user("tutor", tutor_id=None)
+    rec.current_status = "draft"
     res = client.patch("/v1/me/tutor/profile", json=FULL_PATCH, headers=HEADERS)
     assert res.status_code == 200 and res.json() == {"profile_status": "draft"}
     call = rec.seen("insert_tutor_profile")
@@ -245,18 +247,9 @@ def test_first_save_without_a_teaching_mode_is_a_field_error(client: TestClient,
 
 
 def test_database_check_constraints_become_field_errors(client: TestClient, rec: Recorder) -> None:
-    rec.fail["update_tutor_profile"] = check_violation("chk_tutor_home_locality_required")
-    res = client.patch("/v1/me/tutor/profile", json={"offers_tutor_home_tuition": True}, headers=HEADERS)
-    assert res.status_code == 422 and "home_locality_id" in res.json()["error"]["fields"]
     rec.fail["update_tutor_profile"] = check_violation("chk_tutor_has_teaching_mode")
     res = client.patch("/v1/me/tutor/profile", json={"offers_home_tuition": False}, headers=HEADERS)
     assert res.status_code == 422 and "offers_online_tuition" in res.json()["error"]["fields"]
-
-
-def test_bad_locality_reference_is_a_field_error(client: TestClient, rec: Recorder) -> None:
-    rec.fail["update_tutor_profile"] = foreign_key_violation("tutor_profiles_home_locality_id_fkey")
-    res = client.patch("/v1/me/tutor/profile", json={"home_locality_id": 99999}, headers=HEADERS)
-    assert res.status_code == 422 and res.json()["error"]["fields"] == {"home_locality_id": "Choose a valid locality."}
 
 
 # ---------- submit ----------
@@ -361,21 +354,65 @@ def test_unknown_language_is_a_field_error(client: TestClient, rec: Recorder) ->
     assert res.status_code == 422 and "language_ids" in res.json()["error"]["fields"]
 
 
-def test_service_areas_replace_the_list_for_the_session_tutor(client: TestClient, rec: Recorder, conn: FakeConn) -> None:
-    res = client.put("/v1/me/tutor/service-areas", json={"locality_ids": [7, 8]}, headers=HEADERS)
-    assert res.status_code == 204
-    assert rec.names() == ["insert_service_areas", "delete_service_areas_not_in"]
-    assert rec.calls[1][1]["args"] == (900, [7, 8]) and conn.transactions == 1
+def _patch(client: TestClient, body: dict):
+    return client.patch("/v1/me/tutor/profile", json=body, headers=HEADERS)
 
 
-def test_unknown_locality_is_a_field_error(client: TestClient, rec: Recorder) -> None:
-    rec.fail["insert_service_areas"] = foreign_key_violation("tutor_service_areas_locality_id_fkey")
-    res = client.put("/v1/me/tutor/service-areas", json={"locality_ids": [999]}, headers=HEADERS)
-    assert res.status_code == 422 and "locality_ids" in res.json()["error"]["fields"]
+def _saved(rec: Recorder) -> list[tuple]:
+    return [args["args"] for name, args in rec.calls if name == "replace_location_areas"]
 
 
-@pytest.mark.parametrize("path,body", [("languages", {"language_ids": ["a"]}), ("languages", {}), ("languages", {"language_ids": [1], "tutor_id": 5}),
-                                       ("service-areas", {"locality_ids": [0]}), ("service-areas", {"locality_ids": list(range(1, 102))})])
+def test_both_in_person_modes_save_independently(client: TestClient, rec: Recorder, conn: FakeConn) -> None:
+    rec.state = (True, True, False)
+    res = _patch(client, {
+        "tutor_home_area": {"service_area": "Mumbai", "locality_id": 7, "specific_area": "  Near station "},
+        "student_home_areas": [{"service_area": "Mumbai"}, {"service_area": "Thane", "locality_id": 8, "specific_area": " "}],
+    })
+    assert res.status_code == 200 and conn.transactions == 1
+    assert _saved(rec) == [
+        (900, "tutor_home", [("Mumbai", 7, "Near station")]),
+        (900, "home", [("Mumbai", None, None), ("Thane", 8, None)]),
+    ]
+
+
+def test_online_only_saves_no_areas(client: TestClient, rec: Recorder) -> None:
+    rec.state = (False, False, False)
+    res = _patch(client, {"offers_online_tuition": True, "offers_home_tuition": False, "offers_tutor_home_tuition": False})
+    assert res.status_code == 200 and _saved(rec) == []
+
+
+@pytest.mark.parametrize("body", [
+    {"tutor_home_area": [{"service_area": "Mumbai"}]},
+    {"student_home_areas": None},
+    {"student_home_areas": [{"service_area": "Mumbai"}, {"service_area": "Mumbai"}]},
+    {"student_home_areas": [{"locality_id": 7}]},
+    {"student_home_areas": [{"service_area": "Mumbai", "specific_area": "x" * 201}]},
+    {"offers_home_tuition": False, "student_home_areas": [{"service_area": "Mumbai"}]},
+    {"offers_tutor_home_tuition": False, "tutor_home_area": {"service_area": "Mumbai"}},
+])
+def test_malformed_area_bodies_are_rejected(client: TestClient, rec: Recorder, body: dict) -> None:
+    assert _patch(client, body).status_code == 422
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize("state,body,field", [
+    ((True, True, True), {"student_home_areas": [{"service_area": "Pune"}]}, "student_home_areas"),
+    ((True, True, True), {"student_home_areas": [{"service_area": "Thane", "locality_id": 7}]}, "student_home_areas"),
+    ((True, True, True), {"tutor_home_area": {"service_area": "Mumbai", "locality_id": 999}}, "tutor_home_area"),
+    ((False, True, True), {"student_home_areas": [{"service_area": "Mumbai"}]}, "student_home_areas"),
+    ((True, True, True), {"tutor_home_area": None}, "tutor_home_area"),
+    ((True, True, False), {"offers_tutor_home_tuition": True}, "tutor_home_area"),
+])
+def test_invalid_area_combinations_roll_back(
+    client: TestClient, rec: Recorder, conn: FakeConn, state: tuple, body: dict, field: str
+) -> None:
+    rec.state = state
+    res = _patch(client, body)
+    assert res.status_code == 422 and field in res.json()["error"]["fields"]
+    assert _saved(rec) == [] and conn.rolled_back == 1
+
+
+@pytest.mark.parametrize("path,body", [("languages", {"language_ids": ["a"]}), ("languages", {}), ("languages", {"language_ids": [1], "tutor_id": 5})])
 def test_bad_list_bodies_are_rejected(client: TestClient, rec: Recorder, path: str, body: dict) -> None:
     assert client.put(f"/v1/me/tutor/{path}", json=body, headers=HEADERS).status_code == 422
     assert rec.calls == []

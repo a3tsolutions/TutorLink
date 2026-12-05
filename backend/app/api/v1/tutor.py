@@ -20,7 +20,6 @@ from app.schemas.tutor import (
     ProfilePhotoOut,
     ProfileStatusOut,
     RowsChangedOut,
-    ServiceAreasInput,
     SlotInput,
     SlotRetireInput,
     TutorDashboardOut,
@@ -76,12 +75,6 @@ async def remove_offerings(payload: OfferingChangeInput, user: TutorWriter, conn
 @router.put("/languages", status_code=204)
 async def set_languages(payload: LanguagesInput, user: TutorWriter, conn: Conn) -> Response:
     await tutor_service.set_languages(conn, user, payload)
-    return Response(status_code=204)
-
-
-@router.put("/service-areas", status_code=204)
-async def set_service_areas(payload: ServiceAreasInput, user: TutorWriter, conn: Conn) -> Response:
-    await tutor_service.set_service_areas(conn, user, payload)
     return Response(status_code=204)
 
 

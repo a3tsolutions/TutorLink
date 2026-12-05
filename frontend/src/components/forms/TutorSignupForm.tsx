@@ -7,6 +7,8 @@ import { DAYS } from '../../data/discovery'
 import { useApiQuery } from '../../data/useApiQuery'
 import { useReferenceData } from '../../data/useReferenceData'
 import { MODES, MODE_LABEL } from '../../db/rules'
+import { locationErrors, locationPatch, type LocationArea } from '../../data/locationAreas'
+import { LocationAreaFields } from '../tutor/LocationAreaFields'
 import { ModeIcon } from '../ui/Mode'
 import { Button, ButtonLink } from '../ui/Button'
 import { ChipGroup, SelectField, TextArea, TextField } from '../ui/Field'
@@ -16,9 +18,9 @@ import { LoadError, LoadingBlock } from '../ui/QueryState'
 const empty = {
   full_name: '', email: '', phone: '', password: '', password2: '',
   qualifications_summary: '', experience_years: '', bio: '',
-  home: true, tutor_home: false, online: false, tutorHomeLocality: '' as Id | '', boards: [] as Id[],
+  home: true, tutor_home: false, online: false, tutorHomeArea: null as LocationArea | null, boards: [] as Id[],
   schFrom: '' as Id | '', schTo: '' as Id | '', schSubjects: [] as Id[], jcFrom: '' as Id | '', jcTo: '' as Id | '', jcSubjects: [] as Id[],
-  areas: [] as Id[], languages: [] as Id[],
+  studentAreas: [] as LocationArea[], languages: [] as Id[],
   feeSubject: '' as Id | '', feeMode: 'home' as TeachingMode, feeAmount: '', feeUnit: 'monthly' as FeeUnit,
   days: [] as number[], start: '17:00', end: '19:00',
 }
@@ -34,6 +36,7 @@ function offeringChanges(v: V): OfferingChange[] {
   ].filter((b) => b.from && b.subjects.length)
   return v.boards.flatMap((board_id) => blocks.map((b) => ({ board_id, from_grade_id: b.from, to_grade_id: b.to || b.from, subject_ids: b.subjects })))
 }
+const locationState = (v: V) => ({ offers_home_tuition: v.home, offers_tutor_home_tuition: v.tutor_home, tutor_home_area: v.tutorHomeArea, student_home_areas: v.studentAreas })
 const allSubjects = (v: V) => [...new Set([...v.schSubjects, ...v.jcSubjects])]
 const failureText = (e: unknown) => (isApiError(e) ? userMessage(e) : e instanceof Error ? e.message : userMessage(e))
 
@@ -53,7 +56,9 @@ function validate(v: V, o: { account: boolean; password: boolean; order: (id: st
   if (v.experience_years === '' || exp < 0 || exp > 60) e.experience_years = 'Enter years of experience (0–60, decimals allowed).'
   if (v.bio.trim().length < 50) e.bio = `Write at least 50 characters (${v.bio.trim().length} so far).`
   if (!MODES.some((m) => v[m])) e.mode = 'Choose at least one way of teaching.'
-  if (v.tutor_home && !v.tutorHomeLocality) e.tutorHomeLocality = 'Choose the locality of your home.'
+  const places = locationErrors(locationState(v))
+  if (places.tutor_home_area) e.tutorHomeArea = places.tutor_home_area
+  if (places.student_home_areas) e.studentAreas = places.student_home_areas
   if (!v.boards.length) e.boards = 'Choose at least one board.'
   for (const [from, to, subs, fk, sk] of [[v.schFrom, v.schTo, v.schSubjects, 'schFrom', 'schSubjects'], [v.jcFrom, v.jcTo, v.jcSubjects, 'jcFrom', 'jcSubjects']] as const) {
     if (!from && !to && !subs.length) continue
@@ -62,7 +67,6 @@ function validate(v: V, o: { account: boolean; password: boolean; order: (id: st
     if (!subs.length) e[sk] = 'Choose at least one subject for these classes.'
   }
   if (!offeringChanges(v).length) e.offerings = 'Add the classes and subjects you teach: school (Standards 1–10), junior college (11–12) or both.'
-  if (v.home && !v.areas.length) e.areas = 'Home tuition needs at least one area you travel to.'
   if (!v.languages.length) e.languages = 'Choose at least one teaching language.'
   if (!v.feeSubject || !allSubjects(v).includes(v.feeSubject)) e.feeSubject = 'Choose one of your subjects.'
   if (!(Number(v.feeAmount) > 0)) e.feeAmount = 'Enter an amount above ₹0.'
@@ -74,7 +78,7 @@ function validate(v: V, o: { account: boolean; password: boolean; order: (id: st
 
 /**
  * Tutor sign-up as a sequence of separate API calls, because they are separate operations:
- *   1 account (api.auth.signUp; skipped when already signed in as a tutor)  2 profile  3 offerings  4 languages and areas  5 fee  6 availability  7 submit (optional).
+ *   1 account (api.auth.signUp; skipped when already signed in as a tutor)  2 profile  3 offerings  4 languages  5 fee  6 availability  7 submit (optional).
  * A failed step stops the sequence. Nothing is reported as finished until every step has succeeded; what the person typed stays in the form,
  * finished steps are remembered and not repeated, and "Try again" continues from the failed step.
  * Steps already saved are not changed by later edits to the form: those changes are made from the dashboard.
@@ -138,13 +142,12 @@ export function TutorSignupForm() {
       run: () => api.tutor.updateProfile({
         bio: v.bio.trim(), qualifications_summary: v.qualifications_summary.trim(), experience_years: Number(v.experience_years),
         offers_home_tuition: v.home, offers_online_tuition: v.online, offers_tutor_home_tuition: v.tutor_home,
-        home_locality_id: v.tutor_home && v.tutorHomeLocality ? v.tutorHomeLocality : null,
+        ...locationPatch(locationState(v)),
       }),
     })
     const changes = offeringChanges(v)
     changes.forEach((c, i) => steps.push({ key: `offering:${i}`, label: changes.length > 1 ? `Add what you teach (${i + 1} of ${changes.length})` : 'Add what you teach', run: () => api.tutor.addOfferings(c) }))
     steps.push({ key: 'languages', label: 'Save teaching languages', run: () => api.tutor.setLanguages(v.languages) })
-    if (v.home) steps.push({ key: 'areas', label: 'Save the areas you travel to', run: () => api.tutor.setServiceAreas(v.areas) })
     steps.push({ key: 'fee', label: 'Add your fee', run: () => api.tutor.addFeeOption({ subject_id: v.feeSubject, teaching_mode: v.feeMode, amount_inr: Number(v.feeAmount), fee_unit: v.feeUnit }) })
     for (const d of [...v.days].sort((a, b) => a - b)) {
       steps.push({ key: `slot:${d}`, label: `Add availability: ${DAYS[d - 1]}`, run: () => api.tutor.addSlot({ day_of_week: d, start_time: `${v.start}:00`, end_time: `${v.end}:00` }) })
@@ -269,14 +272,8 @@ export function TutorSignupForm() {
           </div>
           <ChipGroup legend="Subjects for these classes" options={lvlSubjects('Junior College')} value={v.jcSubjects} onChange={(x) => set('jcSubjects', x)} error={errors.jcSubjects} />
         </div>
-        {v.tutor_home && (
-          <div className="rise max-w-sm">
-            <SelectField label="Locality of your home" required hint="Parents nearby see that you teach at your place." value={v.tutorHomeLocality} onChange={txt('tutorHomeLocality')} error={errors.tutorHomeLocality}>
-              <option value="">Select</option>{L.localities.map((l) => <option key={l.locality_id} value={l.locality_id}>{l.locality_name}</option>)}
-            </SelectField>
-          </div>
-        )}
-        {v.home && <div className="rise"><ChipGroup legend="Areas you travel to" required options={L.localities.map((l) => ({ value: l.locality_id, label: l.locality_name }))} value={v.areas} onChange={(x) => set('areas', x)} error={errors.areas} /></div>}
+        <LocationAreaFields value={locationState(v)} serviceAreas={L.serviceAreas} localities={L.localities} showErrors={!!(errors.tutorHomeArea || errors.studentAreas)}
+          onChange={(p) => setV((prev) => ({ ...prev, ...('tutor_home_area' in p ? { tutorHomeArea: p.tutor_home_area ?? null } : {}), ...(p.student_home_areas ? { studentAreas: p.student_home_areas } : {}) }))} />
         <ChipGroup legend="Teaching languages" required options={L.languages.map((l) => ({ value: l.language_id, label: l.language_name }))} value={v.languages} onChange={(x) => set('languages', x)} error={errors.languages} />
       </fieldset>
 

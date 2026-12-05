@@ -4,6 +4,7 @@ import { hhmm, toNumber, type Id, type TutorProfileForEdit } from '../../api'
 import { DAYS } from '../../data/discovery'
 import type { ReferenceLookups } from '../../data/useReferenceData'
 import { monthlyEstimate } from '../../data/tutorModel'
+import { compareText, describePlace } from '../../data/locationAreas'
 import { FEE_UNIT_LABEL } from '../../db/queries'
 import { MODES, MODE_FLAG, MODE_LABEL } from '../../db/rules'
 import { formatINR, timeLabel, years } from '../../lib/format'
@@ -21,6 +22,10 @@ export function TutorPreview({ open, onClose, name, edit, L }: { open: boolean; 
   const exp = toNumber(edit.experience_years) ?? 0
   const published = edit.profile_status === 'published'
   const names = (ids: Id[], f: (id: Id) => string) => ids.map(f).join(', ') || '—'
+  // Parent-facing preview: Service Area · Locality · Specific Area / Landmark (public by product decision), A to Z by Service Area.
+  const place = (a: { service_area: string; locality_id: Id | null; specific_area: string | null }) =>
+    describePlace({ service_area: a.service_area, locality_name: a.locality_id ? L.localityName(a.locality_id) : null, specific_area: a.specific_area })
+  const studentHomeAreas = [...edit.student_home_areas].sort((a, b) => compareText(a.service_area, b.service_area))
   return (
     <Dialog open={open} onClose={onClose} title="Profile preview" side="right">
       <div className="space-y-6">
@@ -83,9 +88,11 @@ export function TutorPreview({ open, onClose, name, edit, L }: { open: boolean; 
 
         <section className="grid gap-4 sm:grid-cols-3">
           <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-bold"><MapPin className="size-4 text-forest" />Travels to</p>
-            <p className="wrap-safe mt-1 text-sm">{edit.offers_home_tuition ? names(edit.service_area_locality_ids, L.localityName) : 'Doesn’t travel to students'}</p></div>
+            {edit.offers_home_tuition && studentHomeAreas.length > 0
+              ? <ul className="mt-1 space-y-1.5 text-sm">{studentHomeAreas.map((a) => <li key={a.service_area} className="wrap-safe rounded-lg border border-line bg-white px-2.5 py-1.5">{place(a)}</li>)}</ul>
+              : <p className="wrap-safe mt-1 text-sm">{edit.offers_home_tuition ? '—' : 'Doesn’t travel to students'}</p>}</div>
           <div className="min-w-0"><p className="text-sm font-bold">Teaches at own home</p>
-            <p className="wrap-safe mt-1 text-sm">{edit.offers_tutor_home_tuition && edit.home_locality_id ? `Yes, in ${L.localityName(edit.home_locality_id)}` : 'No'}</p></div>
+            <p className="wrap-safe mt-1 text-sm">{edit.offers_tutor_home_tuition && edit.tutor_home_area ? `Yes, in ${place(edit.tutor_home_area)}` : 'No'}</p></div>
           <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-bold"><Languages className="size-4 text-forest" />Teaches in</p>
             <p className="wrap-safe mt-1 text-sm">{names(edit.language_ids, L.languageName)}</p></div>
         </section>

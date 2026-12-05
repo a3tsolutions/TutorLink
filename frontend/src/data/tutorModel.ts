@@ -14,9 +14,10 @@
  *  - a class run (from_class..to_class) expands to the reference grades between them, same education level only.
  */
 import type {
-  Decimal, FeeUnit, Grade, Id, PublicServiceArea, PublicSlot, PublicTutorProfile, TeachingMode, TutorSearchRow,
+  Decimal, FeeUnit, Grade, Id, PublicLocation, PublicServiceArea, PublicSlot, PublicTutorProfile, TeachingMode, TutorSearchRow,
 } from '../api'
 import { SESSIONS_PER_MONTH } from '../db/queries'
+import { compareText } from './locationAreas'
 import type { ReferenceLookups } from './useReferenceData'
 
 export interface TutorFee { fee_option_id: Id; subject_id: Id; subject_name: string; teaching_mode: TeachingMode; amount_inr: number; fee_unit: FeeUnit }
@@ -48,6 +49,9 @@ export interface TutorModel {
   /** Language names; only the full profile has them. */
   languages: string[]
   service_areas: PublicServiceArea[]
+  /** Service Area, optional Locality and optional Specific Area for each mode; empty when the tutor does not offer it. */
+  tutor_home_area: PublicLocation | null
+  student_home_areas: PublicLocation[]
   fee_options: TutorFee[]
   /** Distinct weekdays 1..7 with an active slot. */
   available_days: number[]
@@ -99,6 +103,11 @@ export function toTutorModel(p: TutorSearchRow | PublicTutorProfile, L: Referenc
     grades: L.grades.filter((g) => gradeIds.has(g.grade_id)),
     languages: 'languages' in p ? p.languages : [],
     service_areas: p.service_areas ?? [],
+    // Older data without the new fields falls back to what the search row and profile already carry (no Specific Area).
+    tutor_home_area: p.tutor_home_area !== undefined ? p.tutor_home_area : (p.offers_tutor_home_tuition && p.home_locality_name
+      ? { service_area: p.home_locality_name, locality_id: p.home_locality_id, locality_name: p.home_locality_id ? p.home_locality_name : null, specific_area: null } : null),
+    student_home_areas: [...(p.student_home_areas ?? (p.service_areas ?? []).map((a) => ({ service_area: a.city, locality_id: a.locality_id, locality_name: a.locality_id ? a.locality_name : null, specific_area: null })))]
+      .sort((a, b) => compareText(a.service_area, b.service_area) || compareText(a.locality_name ?? '', b.locality_name ?? '')),
     fee_options: (p.fee_options ?? []).map((f) => ({ fee_option_id: f.fee_option_id, subject_id: f.subject_id, subject_name: f.subject_name, teaching_mode: f.teaching_mode, amount_inr: num(f.amount_inr), fee_unit: f.fee_unit })),
     available_days: days,
     availability: slots,
@@ -121,10 +130,13 @@ export const matchesOffering = (offerings: TutorOfferingRow[], f: OfferingFilter
   offerings.some((o) => (!f.board_id || o.board_id === f.board_id) && (!f.grade_id || o.grade_id === f.grade_id) && (!f.subject_id || o.subject_id === f.subject_id))
 
 /** Does the tutor teach in this mode for a family in this locality? Mirrors the demo rule: tutor_home needs the same locality. */
-export function servesLocality(t: Pick<TutorModel, 'offers_online_tuition' | 'offers_home_tuition' | 'offers_tutor_home_tuition' | 'service_areas' | 'home_locality_id'>, mode: TeachingMode, locality_id?: Id | null): boolean {
+export function servesLocality(t: Pick<TutorModel, 'offers_online_tuition' | 'offers_home_tuition' | 'offers_tutor_home_tuition' | 'service_areas' | 'home_locality_id'> & { home_locality_name?: string | null }, mode: TeachingMode, locality_id?: Id | null, city?: string): boolean {
   if (mode === 'online') return t.offers_online_tuition
-  if (mode === 'home') return t.offers_home_tuition && t.service_areas.some((l) => l.locality_id === locality_id)
-  return t.offers_tutor_home_tuition && t.home_locality_id !== null && t.home_locality_id === locality_id
+  if (mode === 'home') return t.offers_home_tuition && t.service_areas.some((l) => (l.locality_id === null ? l.city === city : l.locality_id === locality_id))
+  if (!t.offers_tutor_home_tuition) return false
+  // A tutor-home area without a Locality arrives with home_locality_id null and the Service Area name as home_locality_name.
+  if (t.home_locality_id === null) return !!city && t.home_locality_name === city
+  return t.home_locality_id === locality_id
 }
 
 /** "Standard 5–10, 11–12": consecutive classes joined; a run never crosses education levels. */

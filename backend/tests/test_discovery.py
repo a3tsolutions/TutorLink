@@ -43,6 +43,13 @@ PROFILE_JSON = {
 }
 
 
+LOCATION_ROWS = [
+    {"tutor_id": 7, "mode": "home", "service_area": "Mumbai", "locality_id": 40, "locality_name": "Seven Bungalows", "specific_area": "Near the metro station"},
+    {"tutor_id": 7, "mode": "home", "service_area": "Thane", "locality_id": None, "locality_name": None, "specific_area": None},
+    {"tutor_id": 7, "mode": "tutor_home", "service_area": "Mumbai", "locality_id": None, "locality_name": None, "specific_area": "Opposite the park"},
+]
+
+
 class FakeDbError(psycopg.Error):
     """A database error with a chosen SQLSTATE and a private message that must never reach the browser."""
 
@@ -76,6 +83,11 @@ def calls(monkeypatch) -> dict[str, Any]:
             raise FakeDbError("TL404")
         return PROFILE_JSON
 
+    async def get_public_tutor_locations(conn, tutor_ids):
+        seen["locations_for"] = tutor_ids
+        return LOCATION_ROWS
+
+    monkeypatch.setattr(public_tutors, "get_public_tutor_locations", get_public_tutor_locations)
     monkeypatch.setattr(reference_data, "get_reference_data", get_reference_data)
     monkeypatch.setattr(reference_data, "list_subjects_for_level", list_subjects_for_level)
     monkeypatch.setattr(public_tutors, "search_tutors", search_tutors)
@@ -100,13 +112,20 @@ def client(calls):
 
 # ---------- reference data ----------
 
+def test_public_service_area_may_have_no_locality_and_never_a_landmark() -> None:
+    from app.schemas.tutors import PublicServiceAreaOut
+
+    row = {"locality_id": None, "locality_name": "Thane", "city": "Thane", "specific_area": "private"}
+    assert PublicServiceAreaOut.model_validate(row).model_dump() == {"locality_id": None, "locality_name": "Thane", "city": "Thane"}
+
+
 def test_reference_data_is_public_with_string_ids_and_only_known_fields(client: TestClient) -> None:
     res = client.get("/v1/reference-data")
     assert res.status_code == 200
     body = res.json()
-    assert set(body) == {"boards", "grades", "subjects", "languages", "localities"}
+    assert set(body) == {"boards", "grades", "subjects", "languages", "localities", "service_areas"}
     assert body["boards"] == [{"board_id": "1", "board_name": "CBSE"}]  # is_active dropped, id is a string
-    assert body["localities"][0] == {"locality_id": "40", "locality_name": "Seven Bungalows", "city": "Mumbai"}  # latitude dropped
+    assert body["localities"][0] == {"locality_id": "40", "locality_name": "Seven Bungalows", "city": "Mumbai", "is_listed": False}  # latitude dropped
     assert body["grades"][0]["grade_id"] == "3" and body["grades"][0]["sort_order"] == 3
     assert body["subjects"][0]["levels"] == ["Schooling"]
     assert "max-age=300" in res.headers["cache-control"]
@@ -216,6 +235,19 @@ def test_profile_has_all_sections_string_ids_and_no_private_fields(client: TestC
     assert body["recent_reviews"][0]["review_id"] == "5"
     assert "email" not in body and "distance_km" not in body
     assert "private@example.com" not in res.text
+
+
+def test_search_rows_and_profile_show_service_area_locality_and_specific_area(client: TestClient, calls: dict[str, Any]) -> None:
+    row = client.get("/v1/tutors/search", params={"mode": "online"}).json()[0]
+    profile = client.get("/v1/tutors/7").json()
+    assert calls["locations_for"] == [7]
+    for body in (row, profile):
+        assert body["tutor_home_area"] == {
+            "service_area": "Mumbai", "locality_id": None, "locality_name": None, "specific_area": "Opposite the park"}
+        assert body["student_home_areas"] == [
+            {"service_area": "Mumbai", "locality_id": "40", "locality_name": "Seven Bungalows", "specific_area": "Near the metro station"},
+            {"service_area": "Thane", "locality_id": None, "locality_name": None, "specific_area": None},
+        ]
 
 
 def test_published_tutors_are_reported_as_verified(client: TestClient) -> None:

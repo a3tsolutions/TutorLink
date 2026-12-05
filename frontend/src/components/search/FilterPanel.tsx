@@ -1,5 +1,6 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useReferenceData } from '../../data/useReferenceData'
+import { localitiesFor } from '../../data/locationAreas'
 import { DAY_NAMES, TEACHING_MODES, type Filters } from '../../data/discovery'
 import { formatINR } from '../../lib/format'
 import { SelectField } from '../ui/Field'
@@ -20,6 +21,8 @@ export function FilterPanel({ f, set }: { f: Filters; set: (patch: Partial<Filte
   const { lookups: L, status, error, refetch } = useReferenceData()
   // The panel can be on the page twice (desktop sidebar and the mobile drawer), so each gets its own radio group name.
   const expName = useId()
+  // Service Area picked before a Locality exists; once a Locality is chosen its own Service Area is used.
+  const [pickedArea, setPickedArea] = useState('')
   if (!L) {
     return status === 'error' ? (
       <div className="space-y-3" role="alert">
@@ -34,13 +37,20 @@ export function FilterPanel({ f, set }: { f: Filters; set: (patch: Partial<Filte
       </div>
     )
   }
+  const serviceArea = L.localities.find((l) => l.locality_id === f.locality_id)?.city ?? pickedArea
+  const localityOptions = serviceArea ? localitiesFor(L.localities, serviceArea) : []
   return (
     <div className="space-y-5">
       <ModeToggle value={f.mode} onChange={(mode) => set({ mode })} />
       {f.mode !== 'online' && (
-        <SelectField label="Your locality" required hint={f.mode === 'home' ? 'Matched to the areas tutors travel to.' : 'Tutors whose home is in this area.'} value={f.locality_id ?? ''} onChange={(e) => set({ locality_id: id(e.target.value) })}>
-          <option value="">Choose locality</option>{L.localities.map((l) => <option key={l.locality_id} value={l.locality_id}>{l.locality_name}</option>)}
-        </SelectField>
+        <>
+          <SelectField label="Region" required value={serviceArea} onChange={(e) => { setPickedArea(e.target.value); set({ locality_id: null }) }}>
+            <option value="">Choose Region</option>{L.serviceAreas.map((n) => <option key={n} value={n}>{n}</option>)}
+          </SelectField>
+          <SelectField label="Locality" required hint={f.mode === 'home' ? 'Matched to the areas tutors travel to.' : 'Tutors whose home is in this area.'} value={f.locality_id ?? ''} onChange={(e) => set({ locality_id: id(e.target.value) })}>
+            <option value="">{serviceArea ? 'Choose locality' : 'Choose a Region first'}</option>{localityOptions.map((l) => <option key={l.locality_id} value={l.locality_id}>{l.locality_name}</option>)}
+          </SelectField>
+        </>
       )}
       <SelectField label="Subject" value={f.subject_id ?? ''} onChange={(e) => set({ subject_id: id(e.target.value) })}>
         <option value="">Any subject</option>{L.subjects.map((s) => <option key={s.subject_id} value={s.subject_id}>{s.subject_name}</option>)}

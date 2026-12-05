@@ -7,12 +7,18 @@
  * DERIVED display lists; never use them to decide a match (use matchesOffering / the offering rows).
  */
 import type {
-  DB, EducationBoard, EducationLevel, FeeUnit, Grade, Language, Locality, ProfileStatus, Subject, TeachingMode,
-  TutorAvailability, TutorFeeOption, TutorOffering, VerificationStatus, AccountStatus,
+  DB, EducationBoard, EducationLevel, FeeUnit, Grade, Language, ProfileStatus, Subject, TeachingMode,
+  TutorAvailability, TutorFeeOption, TutorOffering, VerificationStatus, AccountStatus, DemoArea,
 } from './schema'
 
 export interface FeeOptionView extends TutorFeeOption { subject_name: string }
 export interface PublicReview { review_id: number; tutor_id: number; rating: number; review_text: string | null; created_at: string }
+
+/** Public shape of an area: Service Area (city), optional Locality, optional Specific Area. Without a Locality the name repeats the Service Area. */
+export interface AreaView { locality_id: number | null; locality_name: string; city: string; specific_area: string | null }
+const areaView = (db: DB, a: DemoArea): AreaView => ({
+  locality_id: a.locality_id, locality_name: db.localities.find((l) => l.locality_id === a.locality_id)?.locality_name ?? a.service_area, city: a.service_area, specific_area: a.specific_area,
+})
 
 export interface TutorView {
   tutor_id: number
@@ -25,8 +31,8 @@ export interface TutorView {
   offers_home_tuition: boolean
   offers_online_tuition: boolean
   offers_tutor_home_tuition: boolean
-  /** Where the tutor teaches from home (home_locality_id), if they offer it */
-  home_locality: Locality | null
+  /** Where the tutor teaches from home, if recorded */
+  home_locality: AreaView | null
   profile_status: ProfileStatus
   account_status: AccountStatus
   time_zone: string
@@ -36,7 +42,7 @@ export interface TutorView {
   subjects: Subject[]
   boards: EducationBoard[]
   grades: Grade[]
-  localities: Locality[]
+  localities: AreaView[]
   languages: Language[]
   fee_options: FeeOptionView[]
   availability: TutorAvailability[]
@@ -135,13 +141,13 @@ export function tutorView(db: DB, tutor_id: number): TutorView | undefined {
     tutor_id, user_id: t.user_id, full_name: u.full_name, bio: t.bio, qualifications_summary: t.qualifications_summary,
     experience_years: t.experience_years, photo_url: t.photo_url, offers_home_tuition: t.offers_home_tuition, offers_online_tuition: t.offers_online_tuition,
     offers_tutor_home_tuition: t.offers_tutor_home_tuition,
-    home_locality: db.localities.find((l) => l.locality_id === t.home_locality_id) ?? null,
+    home_locality: t.tutor_home_area ? areaView(db, t.tutor_home_area) : null,
     profile_status: t.profile_status, account_status: u.account_status, time_zone: t.time_zone,
     offerings,
     subjects: pick(db.subjects, 'subject_id', new Set(offerings.map((o) => o.subject_id))).filter((s) => s.is_active),
     boards: pick(db.education_boards, 'board_id', new Set(offerings.map((o) => o.board_id))),
     grades: pick(db.grades, 'grade_id', new Set(offerings.map((o) => o.grade_id))).sort((a, b) => a.sort_order - b.sort_order),
-    localities: pick(db.localities, 'locality_id', ids(db.tutor_service_areas, 'locality_id')),
+    localities: db.tutor_service_areas.filter((a) => a.tutor_id === tutor_id).map((a) => areaView(db, a)),
     languages: pick(db.languages, 'language_id', ids(db.tutor_teaching_languages, 'language_id')),
     fee_options: db.tutor_fee_options
       .filter((f) => f.tutor_id === tutor_id && f.is_active)
@@ -173,17 +179,18 @@ export interface SearchParams {
  * Demo limit: tutor_home matches the SAME locality only. The real search_tutors() also matches nearby localities
  * within max_distance_km using locality coordinates, which the demo reference data does not have.
  */
-export function servesLocality(t: TutorView, mode: TeachingMode, locality_id?: number | null) {
+export function servesLocality(t: TutorView, mode: TeachingMode, locality_id?: number | null, city?: string) {
   if (mode === 'online') return t.offers_online_tuition
-  if (mode === 'home') return t.offers_home_tuition && t.localities.some((l) => l.locality_id === locality_id)
-  return t.offers_tutor_home_tuition && t.home_locality?.locality_id === locality_id
+  const matches = (a: AreaView) => (a.locality_id === null ? a.city === city : a.locality_id === locality_id)
+  if (mode === 'home') return t.offers_home_tuition && t.localities.some(matches)
+  return t.offers_tutor_home_tuition && !!t.home_locality && matches(t.home_locality)
 }
 
 /** search_tutors(): mode/locality/language filters, and board + class + subject matched on ONE offering row. */
 export function searchTutors(db: DB, p: SearchParams): TutorView[] {
   if (p.mode !== 'online' && !p.locality_id) throw new Error('Home and tutor-home search require a locality')
   return publicTutors(db)
-    .filter((t) => servesLocality(t, p.mode, p.locality_id))
+    .filter((t) => servesLocality(t, p.mode, p.locality_id, db.localities.find((l) => l.locality_id === p.locality_id)?.city))
     .filter((t) => matchesOffering(t.offerings, p))
     .filter((t) => !p.language_id || t.languages.some((l) => l.language_id === p.language_id))
     .sort((a, b) => (b.avg_rating ?? -1) - (a.avg_rating ?? -1) || b.review_count - a.review_count || a.tutor_id - b.tutor_id)

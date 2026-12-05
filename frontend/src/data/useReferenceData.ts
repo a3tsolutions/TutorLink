@@ -8,6 +8,7 @@
  */
 import { useMemo, useRef } from 'react'
 import type { Board, EducationLevel, Grade, Id, Language, Locality, ReferenceData, SubjectRef, TutorLinkApi } from '../api'
+import { compareText } from './locationAreas'
 import { useApiQuery, type QueryResult } from './useApiQuery'
 
 const cache = new WeakMap<TutorLinkApi, Promise<ReferenceData>>()
@@ -32,7 +33,9 @@ export interface ReferenceLookups {
   grades: Grade[]
   subjects: SubjectRef[]
   languages: Language[]
+  /** Only the localities offered in dropdowns; localityName also resolves older, unlisted ones. */
   localities: Locality[]
+  serviceAreas: string[]
   boardName: (id: Id) => string
   gradeName: (id: Id) => string
   subjectName: (id: Id) => string
@@ -51,7 +54,7 @@ export function makeLookups(ref: ReferenceData): ReferenceLookups {
     return (key: Id) => m.get(key) ?? UNKNOWN
   }
   return {
-    boards: ref.boards, grades, subjects: ref.subjects, languages: ref.languages, localities: ref.localities,
+    boards: ref.boards, grades, subjects: ref.subjects, languages: ref.languages, localities: ref.localities.filter((l) => l.is_listed !== false).sort((a, b) => compareText(a.locality_name, b.locality_name)), serviceAreas: [...(ref.service_areas ?? [])].sort(compareText),
     boardName: names(ref.boards, (b) => b.board_id, (b) => b.board_name),
     gradeName: names(grades, (g) => g.grade_id, (g) => g.grade_name),
     subjectName: names(ref.subjects, (s) => s.subject_id, (s) => s.subject_name),

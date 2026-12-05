@@ -19,6 +19,26 @@ _ID_TEXT = re.compile(r"^[0-9]{1,19}$")
 _PUBLISHED_VERIFICATION = {"identity_status": "approved", "qualification_status": "approved"}
 
 
+async def _with_locations(conn: AsyncConnection, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds tutor_home_area and student_home_areas (Service Area, optional Locality, optional Specific Area)."""
+    rows = await public_tutors.get_public_tutor_locations(conn, [int(i["tutor_id"]) for i in items])
+    home: dict[int, dict[str, Any]] = {}
+    students: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        place = {
+            "service_area": r["service_area"], "locality_id": r["locality_id"],
+            "locality_name": r["locality_name"], "specific_area": r["specific_area"],
+        }
+        if r["mode"] == "tutor_home":
+            home[int(r["tutor_id"])] = place
+        else:
+            students.setdefault(int(r["tutor_id"]), []).append(place)
+    return [
+        {**i, "tutor_home_area": home.get(int(i["tutor_id"])), "student_home_areas": students.get(int(i["tutor_id"]), [])}
+        for i in items
+    ]
+
+
 async def search(conn: AsyncConnection, query: SearchQuery) -> list[dict[str, Any]]:
     distance = query.max_distance_km if query.max_distance_km is not None else DEFAULT_DISTANCE_KM
     rows = await public_tutors.search_tutors(
@@ -33,7 +53,7 @@ async def search(conn: AsyncConnection, query: SearchQuery) -> list[dict[str, An
         limit=query.limit,
         offset=query.offset,
     )
-    return [{**row, **_PUBLISHED_VERIFICATION} for row in rows]
+    return await _with_locations(conn, [{**row, **_PUBLISHED_VERIFICATION} for row in rows])
 
 
 def _parse_tutor_id(raw: str) -> int:
@@ -50,4 +70,4 @@ def _parse_tutor_id(raw: str) -> int:
 
 async def get_public_profile(conn: AsyncConnection, raw_tutor_id: str) -> dict[str, Any]:
     profile = await public_tutors.get_public_tutor_profile(conn, _parse_tutor_id(raw_tutor_id))
-    return {**profile, **_PUBLISHED_VERIFICATION}
+    return (await _with_locations(conn, [{**profile, **_PUBLISHED_VERIFICATION}]))[0]

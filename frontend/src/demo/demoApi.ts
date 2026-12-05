@@ -14,14 +14,16 @@ import type { Store } from '../db/store'
 import type * as D from '../db/schema'
 import * as Q from '../db/queries'
 import * as R from '../db/rules'
+import { SERVICE_AREAS } from '../db/demoLocalities'
 import { needsAction } from '../db/enquiryView'
 import { ApiError, type ApiErrorKind } from '../api/errors'
 import { hhmm, toId, type Id } from '../api/ids'
 import type { TutorLinkApi } from '../api/services'
 import type {
   AdminPendingVerification, AdminQueueRow, AdminReviewRow, AdminTutorTrialPair, EditableFeeOption, EditableSlot, EnquiryThread, InboxRow, MyReviewRow, OfferingRow,
-  Page, PublicTutorProfile, ReferenceData, Role, SessionUser, StudentRow, TutorDashboard, TutorProfileForEdit, TutorSearchRow,
+  Page, PublicLocation, PublicTutorProfile, ReferenceData, Role, SessionUser, StudentRow, TutorDashboard, TutorProfileForEdit, TutorSearchRow,
 } from '../api/types'
+import type { LocationArea } from '../data/locationAreas'
 
 const s = (n: number): Id => toId(n)
 const fail = (kind: ApiErrorKind, status: number, message: string, code?: string) => new ApiError({ kind, status, message, serverMessage: message, code })
@@ -86,18 +88,26 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
   }
 
   // ---------- shapers ----------
+  const publicArea = (a: Q.AreaView) => ({ locality_id: a.locality_id === null ? null : s(a.locality_id), locality_name: a.locality_name, city: a.city })
+  const publicLocation = (a: Q.AreaView): PublicLocation => ({
+    service_area: a.city, locality_id: a.locality_id === null ? null : s(a.locality_id), locality_name: a.locality_id === null ? null : a.locality_name, specific_area: a.specific_area,
+  })
+  const editArea = (a: D.DemoArea) => ({ service_area: a.service_area, locality_id: a.locality_id === null ? null : s(a.locality_id), specific_area: a.specific_area })
+  const demoArea = (a: LocationArea): D.DemoArea => ({ service_area: a.service_area, locality_id: a.locality_id === null ? null : num(a.locality_id, 'locality'), specific_area: a.specific_area })
   const searchRow = (t: Q.TutorView, mode?: D.TeachingMode): TutorSearchRow => ({
     tutor_id: s(t.tutor_id), full_name: t.full_name, bio: t.bio, qualifications_summary: t.qualifications_summary, experience_years: t.experience_years,
     photo_url: t.photo_url, offers_home_tuition: t.offers_home_tuition, offers_online_tuition: t.offers_online_tuition, time_zone: t.time_zone,
     review_count: t.review_count, avg_rating: t.avg_rating, offers_tutor_home_tuition: t.offers_tutor_home_tuition,
-    home_locality_id: t.offers_tutor_home_tuition && t.home_locality ? s(t.home_locality.locality_id) : null,
+    home_locality_id: t.offers_tutor_home_tuition && t.home_locality ? publicArea(t.home_locality).locality_id : null,
     home_locality_name: t.offers_tutor_home_tuition ? t.home_locality?.locality_name ?? null : null,
     // DEMO: tutor_home matches the same locality only (no coordinates), so 0 means "same locality", not a measured distance.
     distance_km: mode === 'tutor_home' ? 0 : null,
     // PROPOSED summary fields (see TutorSearchSummary): the demo supplies them so the cards work; a real backend must implement them.
     offerings: offeringRows(t.offerings),
     fee_options: t.fee_options.map((f) => ({ fee_option_id: s(f.fee_option_id), tutor_id: s(f.tutor_id), subject_id: s(f.subject_id), subject_name: f.subject_name, teaching_mode: f.teaching_mode, amount_inr: f.amount_inr, fee_unit: f.fee_unit })),
-    service_areas: t.offers_home_tuition ? t.localities.map((l) => ({ locality_id: s(l.locality_id), locality_name: l.locality_name, city: l.city })) : [],
+    service_areas: t.offers_home_tuition ? t.localities.map(publicArea) : [],
+    tutor_home_area: t.offers_tutor_home_tuition && t.home_locality ? publicLocation(t.home_locality) : null,
+    student_home_areas: t.offers_home_tuition ? t.localities.map(publicLocation) : [],
     available_days: [...new Set(t.availability.map((a) => a.day_of_week))].sort((a, b) => a - b),
     identity_status: t.identity_status,
     qualification_status: t.qualification_status,
@@ -167,7 +177,8 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
           grades: [...d.grades].sort((a, b) => a.sort_order - b.sort_order).map((g) => ({ grade_id: s(g.grade_id), grade_name: g.grade_name, education_level: g.education_level, sort_order: g.sort_order })),
           subjects: d.subjects.filter((x) => x.is_active).map((x) => ({ subject_id: s(x.subject_id), subject_name: x.subject_name, levels: d.subject_levels.filter((l) => l.subject_id === x.subject_id).map((l) => l.education_level) })),
           languages: d.languages.map((l) => ({ language_id: s(l.language_id), language_name: l.language_name })),
-          localities: d.localities.filter((l) => l.is_active).map((l) => ({ locality_id: s(l.locality_id), locality_name: l.locality_name, city: l.city })),
+          localities: d.localities.filter((l) => l.is_active).map((l) => ({ locality_id: s(l.locality_id), locality_name: l.locality_name, city: l.city, is_listed: !!l.is_listed })),
+          service_areas: SERVICE_AREAS,
         }
       },
       subjectsForLevel: async (level) => Q.subjectsForLevel(db(), level).map((x) => ({ subject_id: s(x.subject_id), subject_name: x.subject_name })),
@@ -196,7 +207,7 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
           languages: t.languages.map((l) => l.language_name),
           offerings: offeringRows(t.offerings),
           fee_options: t.fee_options.map((f) => ({ fee_option_id: s(f.fee_option_id), tutor_id: s(f.tutor_id), subject_id: s(f.subject_id), subject_name: f.subject_name, teaching_mode: f.teaching_mode, amount_inr: f.amount_inr, fee_unit: f.fee_unit })),
-          service_areas: t.offers_home_tuition ? t.localities.map((l) => ({ locality_id: s(l.locality_id), locality_name: l.locality_name, city: l.city })) : [],
+          service_areas: t.offers_home_tuition ? t.localities.map(publicArea) : [],
           availability: t.availability.map((a) => ({ day_of_week: a.day_of_week, start_time: `${a.start_time}:00`, end_time: `${a.end_time}:00` })),
           recent_reviews: Q.publicReviews(db(), t.tutor_id).slice(0, 10).map((r) => ({ review_id: s(r.review_id), rating: r.rating, review_text: r.review_text, created_at: r.created_at })),
         }
@@ -323,9 +334,9 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
         return {
           tutor_id: s(t.tutor_id), bio: t.bio, qualifications_summary: t.qualifications_summary, experience_years: t.experience_years, photo_url: t.photo_url,
           offers_home_tuition: t.offers_home_tuition, offers_online_tuition: t.offers_online_tuition, offers_tutor_home_tuition: t.offers_tutor_home_tuition,
-          home_locality_id: t.home_locality_id === null ? null : s(t.home_locality_id), time_zone: t.time_zone, profile_status: t.profile_status,
+          tutor_home_area: t.tutor_home_area ? editArea(t.tutor_home_area) : null, time_zone: t.time_zone, profile_status: t.profile_status,
           language_ids: d.tutor_teaching_languages.filter((x) => x.tutor_id === t.tutor_id).map((x) => s(x.language_id)),
-          service_area_locality_ids: d.tutor_service_areas.filter((x) => x.tutor_id === t.tutor_id).map((x) => s(x.locality_id)),
+          student_home_areas: d.tutor_service_areas.filter((x) => x.tutor_id === t.tutor_id).map(editArea),
           fee_options: d.tutor_fee_options.filter((f) => f.tutor_id === t.tutor_id).map(feeRow),
           availability: d.tutor_availability.filter((a) => a.tutor_id === t.tutor_id).map(slotRow),
           offering_rows: offeringRows(d.tutor_offerings.filter((o) => o.tutor_id === t.tutor_id)),
@@ -333,9 +344,10 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
       },
       updateProfile: async (patch) => {
         const t = tutor()
-        const { home_locality_id, experience_years, ...rest } = patch
+        const { tutor_home_area, student_home_areas, experience_years, ...rest } = patch
         const next: Parameters<Store['updateTutor']>[1] = { ...rest }
-        if (home_locality_id !== undefined) next.home_locality_id = home_locality_id === null ? null : num(home_locality_id, 'locality')
+        if (tutor_home_area !== undefined) next.tutor_home_area = tutor_home_area && demoArea(tutor_home_area)
+        if (student_home_areas !== undefined) next.student_home_areas = student_home_areas.map(demoArea)
         if (experience_years !== undefined) next.experience_years = Number(experience_years)
         must(S().updateTutor(t.tutor_id, next))
         return { profile_status: db().tutor_profiles.find((x) => x.tutor_id === t.tutor_id)!.profile_status }
@@ -351,7 +363,6 @@ export function createDemoApi(getStore: () => Store, getActor: () => Role): Tuto
       addOfferings: async (c) => ({ rows_changed: must(S().addOfferings(tutor().tutor_id, { board_id: num(c.board_id, 'board'), from_grade_id: num(c.from_grade_id, 'class'), to_grade_id: num(c.to_grade_id, 'class'), subject_ids: c.subject_ids.map((x) => num(x, 'subject')) })) }),
       removeOfferings: async (c) => ({ rows_changed: must(S().removeOfferings(tutor().tutor_id, { board_id: num(c.board_id, 'board'), from_grade_id: num(c.from_grade_id, 'class'), to_grade_id: num(c.to_grade_id, 'class'), subject_ids: c.subject_ids.map((x) => num(x, 'subject')) })) }),
       setLanguages: async (ids) => { must(S().setTutorLinks(tutor().tutor_id, 'languages', ids.map((x) => num(x, 'language')))) },
-      setServiceAreas: async (ids) => { must(S().setTutorLinks(tutor().tutor_id, 'areas', ids.map((x) => num(x, 'locality')))) },
       addFeeOption: async (input) => {
         const t = tutor()
         must(S().addFeeOption(t.tutor_id, { subject_id: num(input.subject_id, 'subject'), teaching_mode: input.teaching_mode, amount_inr: input.amount_inr, fee_unit: input.fee_unit }))

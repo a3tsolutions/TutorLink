@@ -19,12 +19,28 @@ ProfileStatus = Literal["draft", "pending_review", "published", "rejected", "cha
 
 MAX_SUBJECTS_PER_CHANGE = 60
 MAX_LANGUAGES = 30
-MAX_SERVICE_AREAS = 100
+MAX_SERVICE_AREAS = 50
+SPECIFIC_AREA_MAX = 200
+
+
+class LocationAreaInput(BaseModel):
+    """One Service Area for an in-person mode. Locality and Specific Area / Landmark are optional."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    service_area: str = Field(min_length=1, max_length=100)
+    locality_id: BigintId | None = None
+    specific_area: str | None = Field(default=None, max_length=SPECIFIC_AREA_MAX)
+
+    @field_validator("specific_area")
+    @classmethod
+    def _blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
 
 class TutorProfilePatch(BaseModel):
-    """Body of PATCH /v1/me/tutor/profile. Only the fields that are sent are changed; null clears bio
-    and home_locality_id. The first save creates the profile row."""
+    """Body of PATCH /v1/me/tutor/profile. Only the fields that are sent are changed; null clears bio.
+    student_home_areas replaces the whole list. The first save creates the profile row."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -34,7 +50,8 @@ class TutorProfilePatch(BaseModel):
     offers_home_tuition: bool | None = None
     offers_online_tuition: bool | None = None
     offers_tutor_home_tuition: bool | None = None
-    home_locality_id: BigintId | None = None
+    tutor_home_area: LocationAreaInput | None = None
+    student_home_areas: list[LocationAreaInput] | None = Field(default=None, max_length=MAX_SERVICE_AREAS)
 
     @field_validator("bio", "qualifications_summary")
     @classmethod
@@ -45,9 +62,16 @@ class TutorProfilePatch(BaseModel):
     def _not_null_columns(self) -> "TutorProfilePatch":
         # qualifications_summary, experience_years and the three mode flags are NOT NULL columns: sending null is wrong.
         for name in ("qualifications_summary", "experience_years", "offers_home_tuition",
-                     "offers_online_tuition", "offers_tutor_home_tuition"):
+                     "offers_online_tuition", "offers_tutor_home_tuition", "student_home_areas"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null.")
+        names = [area.service_area for area in self.student_home_areas or []]
+        if len(names) != len(set(names)):
+            raise ValueError("Choose each Region only once.")
+        if self.offers_home_tuition is False and self.student_home_areas:
+            raise ValueError("Student-home areas need the At student's home mode.")
+        if self.offers_tutor_home_tuition is False and self.tutor_home_area:
+            raise ValueError("A tutor-home area needs the At tutor's home mode.")
         return self
 
 
@@ -72,16 +96,6 @@ class LanguagesInput(BaseModel):
     language_ids: list[BigintId] = Field(max_length=MAX_LANGUAGES)
 
     @field_validator("language_ids")
-    @classmethod
-    def _unique(cls, value: list[int]) -> list[int]:
-        return list(dict.fromkeys(value))
-
-
-class ServiceAreasInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    locality_ids: list[BigintId] = Field(max_length=MAX_SERVICE_AREAS)
-
-    @field_validator("locality_ids")
     @classmethod
     def _unique(cls, value: list[int]) -> list[int]:
         return list(dict.fromkeys(value))
@@ -230,6 +244,12 @@ class EditableSlotOut(BaseModel):
         return value.strftime("%H:%M:%S") if isinstance(value, time) else value
 
 
+class LocationAreaOut(BaseModel):
+    service_area: str
+    locality_id: Id | None = None
+    specific_area: str | None = None
+
+
 class TutorProfileForEditOut(BaseModel):
     tutor_id: Id
     bio: str | None = None
@@ -239,11 +259,11 @@ class TutorProfileForEditOut(BaseModel):
     offers_home_tuition: bool
     offers_online_tuition: bool
     offers_tutor_home_tuition: bool
-    home_locality_id: Id | None = None
+    tutor_home_area: LocationAreaOut | None = None
     time_zone: str
     profile_status: ProfileStatus
     language_ids: list[Id]
-    service_area_locality_ids: list[Id]
+    student_home_areas: list[LocationAreaOut]
     fee_options: list[EditableFeeOptionOut]
     availability: list[EditableSlotOut]
     offering_rows: list[OfferingRowOut]

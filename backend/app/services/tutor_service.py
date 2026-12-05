@@ -15,7 +15,6 @@ from app.repositories import tutor_profiles
 from app.schemas.tutor import (
     LanguagesInput,
     OfferingChangeInput,
-    ServiceAreasInput,
     TutorProfilePatch,
 )
 from app.services.auth_service import AuthenticatedUser
@@ -26,9 +25,7 @@ _NO_PROFILE = "Save your tutor profile first."
 _NEW_PROFILE_DEFAULTS: dict[str, Any] = {"qualifications_summary": "", "experience_years": 0}
 
 _FK_FIELDS = {
-    "tutor_profiles_home_locality_id_fkey": ("home_locality_id", "Choose a valid locality."),
     "tutor_teaching_languages_language_id_fkey": ("language_ids", "One of the languages is not valid."),
-    "tutor_service_areas_locality_id_fkey": ("locality_ids", "One of the localities is not valid."),
     "tutor_offerings_board_id_fkey": ("board_id", "Choose a valid board."),
     "tutor_offerings_grade_id_fkey": ("from_grade_id", "Choose a valid class."),
     "tutor_offerings_subject_id_fkey": ("subject_ids", "One of the subjects is not valid."),
@@ -36,8 +33,8 @@ _FK_FIELDS = {
 
 _CHECK_FIELDS = {
     "chk_tutor_has_teaching_mode": ("offers_online_tuition", "Choose at least one way of teaching."),
-    "chk_tutor_home_locality_required": ("home_locality_id", "Choose the locality where you teach at your home."),
 }
+_AREA_FIELDS = ("tutor_home_area", "student_home_areas")
 
 
 def tutor_id_of(user: AuthenticatedUser) -> int:
@@ -70,7 +67,7 @@ async def profile_for_edit(conn: AsyncConnection, user: AuthenticatedUser) -> di
 async def update_profile(conn: AsyncConnection, user: AuthenticatedUser, payload: TutorProfilePatch) -> str:
     """Saves the fields that were sent. The first save creates the profile row. Returns the resulting profile_status:
     editing a published profile's visible fields sends it back to pending_review (the database does that)."""
-    values = {name: getattr(payload, name) for name in payload.model_fields_set}
+    values = {name: getattr(payload, name) for name in payload.model_fields_set if name not in _AREA_FIELDS}
     try:
         async with conn.transaction():
             if user.tutor_id is None:
@@ -81,9 +78,15 @@ async def update_profile(conn: AsyncConnection, user: AuthenticatedUser, payload
                     or merged.get("offers_tutor_home_tuition")
                 ):
                     raise _validation("offers_online_tuition", _CHECK_FIELDS["chk_tutor_has_teaching_mode"][1])
-                _, status = await tutor_profiles.insert_tutor_profile(conn, user.user_id, merged)
-                return status
-            return await tutor_profiles.update_tutor_profile(conn, user.tutor_id, values)
+                tutor_id, status = await tutor_profiles.insert_tutor_profile(conn, user.user_id, merged)
+            else:
+                tutor_id = user.tutor_id
+                status = await tutor_profiles.update_tutor_profile(conn, tutor_id, values)
+            if payload.model_fields_set & {*_AREA_FIELDS, "offers_tutor_home_tuition"}:
+                await _save_areas(conn, tutor_id, payload)
+                # Changing the tutor-home area can send a published profile back to review.
+                status = await tutor_profiles.get_profile_status(conn, tutor_id) or status
+            return status
     except ForeignKeyViolation as exc:
         raise _reference_error(exc) from exc
     except CheckViolation as exc:  # a CHECK constraint on tutor_profiles
@@ -91,6 +94,40 @@ async def update_profile(conn: AsyncConnection, user: AuthenticatedUser, payload
         if constraint in _CHECK_FIELDS:
             raise _validation(*_CHECK_FIELDS[constraint]) from exc
         raise
+
+
+async def _save_areas(conn: AsyncConnection, tutor_id: int, payload: TutorProfilePatch) -> None:
+    """Runs inside the profile transaction, after the mode flags are saved, so any error rolls everything back."""
+    sent = payload.model_fields_set
+    changes = []
+    if "tutor_home_area" in sent:
+        changes.append(("tutor_home", "tutor_home_area", [payload.tutor_home_area] if payload.tutor_home_area else []))
+    if "student_home_areas" in sent:
+        changes.append(("home", "student_home_areas", payload.student_home_areas or []))
+
+    offers_home, offers_tutor_home, has_tutor_home = await tutor_profiles.get_mode_area_state(conn, tutor_id)
+    for mode, field, areas in changes:
+        if not areas:
+            continue
+        if not (offers_home if mode == "home" else offers_tutor_home):
+            raise _validation(field, "Turn on this way of teaching before adding its area.")
+        known = await tutor_profiles.list_service_areas(conn)
+        ids = [a.locality_id for a in areas if a.locality_id is not None]
+        localities = await tutor_profiles.listed_localities(conn, ids) if ids else {}
+        for a in areas:
+            if a.service_area not in known:
+                raise _validation(field, "Choose a valid Region.")
+            if a.locality_id is not None and localities.get(a.locality_id) != a.service_area:
+                raise _validation(field, "Choose a Locality within its Region.")
+
+    will_have_tutor_home = bool(payload.tutor_home_area) if "tutor_home_area" in sent else has_tutor_home
+    if offers_tutor_home and not will_have_tutor_home:
+        raise _validation("tutor_home_area", "Choose the Region where you teach at your home.")
+
+    for mode, _, areas in changes:
+        await tutor_profiles.replace_location_areas(
+            conn, tutor_id, mode, [(a.service_area, a.locality_id, a.specific_area) for a in areas]
+        )
 
 
 async def submit_for_review(conn: AsyncConnection, user: AuthenticatedUser) -> str:
@@ -160,12 +197,3 @@ async def set_languages(conn: AsyncConnection, user: AuthenticatedUser, payload:
     except ForeignKeyViolation as exc:
         raise _reference_error(exc) from exc
 
-
-async def set_service_areas(conn: AsyncConnection, user: AuthenticatedUser, payload: ServiceAreasInput) -> None:
-    tutor_id = tutor_id_of(user)
-    try:
-        async with conn.transaction():
-            await tutor_profiles.insert_service_areas(conn, tutor_id, payload.locality_ids)
-            await tutor_profiles.delete_service_areas_not_in(conn, tutor_id, payload.locality_ids)
-    except ForeignKeyViolation as exc:
-        raise _reference_error(exc) from exc

@@ -13,6 +13,7 @@
  * the schema gives none at all (see disputeInteraction in services.ts).
  */
 import type { Decimal, Id } from './ids'
+import type { LocationArea } from '../data/locationAreas'
 
 // ---------- enums (CHECK constraints) ----------
 export type Role = 'parent' | 'tutor' | 'admin'
@@ -55,8 +56,8 @@ export interface Board { board_id: Id; board_name: string }
 export interface Grade { grade_id: Id; grade_name: string; education_level: EducationLevel; sort_order: number }
 export interface SubjectRef { subject_id: Id; subject_name: string; levels: EducationLevel[] }
 export interface Language { language_id: Id; language_name: string }
-export interface Locality { locality_id: Id; locality_name: string; city: string }
-export interface ReferenceData { boards: Board[]; grades: Grade[]; subjects: SubjectRef[]; languages: Language[]; localities: Locality[] }
+export interface Locality { locality_id: Id; locality_name: string; city: string; is_listed?: boolean }
+export interface ReferenceData { boards: Board[]; grades: Grade[]; subjects: SubjectRef[]; languages: Language[]; localities: Locality[]; service_areas?: string[] }
 /** list_subjects_for_level(education_level) */
 export interface LevelSubject { subject_id: Id; subject_name: string }
 
@@ -83,6 +84,9 @@ export interface SearchParams {
  * "not provided" and never fills it in from anywhere else. Reuses the shapes get_public_tutor_profile already returns.
  */
 export interface TutorSearchSummary {
+  /** Where the tutor teaches: Service Area, optional Locality, optional Specific Area / Landmark (public by product decision). */
+  tutor_home_area?: PublicLocation | null
+  student_home_areas?: PublicLocation[]
   /** Board + class run + subject NAMES, same shape as the profile's offerings. */
   offerings?: OfferingRow[]
   /** Active public fee options (all modes). */
@@ -123,7 +127,8 @@ export interface TutorSearchRow extends TutorSearchSummary {
 export interface OfferingRow { board_id: Id; board_name: string; from_class: string; to_class: string; subjects: string[] }
 /** public_tutor_fee_options (the PDF lists only the first columns; others are not exposed to the UI). */
 export interface PublicFeeOption { fee_option_id: Id; tutor_id: Id; subject_id: Id; subject_name: string; teaching_mode: TeachingMode; amount_inr: Decimal; fee_unit: FeeUnit }
-export interface PublicServiceArea { locality_id: Id; locality_name: string; city: string }
+export interface PublicServiceArea { locality_id: Id | null; locality_name: string; city: string }
+export interface PublicLocation { service_area: string; locality_id: Id | null; locality_name: string | null; specific_area: string | null }
 export interface PublicSlot { day_of_week: number; start_time: string; end_time: string }
 export interface PublicReview { review_id: Id; rating: number; review_text: string | null; created_at: string }
 
@@ -255,6 +260,7 @@ export interface TutorDashboard {
   active_fee_options: number
 }
 
+export type { LocationArea }
 export interface EditableFeeOption { fee_option_id: Id; subject_id: Id; subject_name: string; teaching_mode: TeachingMode; amount_inr: Decimal; fee_unit: FeeUnit; is_active: boolean }
 export interface EditableSlot { availability_id: Id; day_of_week: number; start_time: string; end_time: string; is_active: boolean }
 /** get_tutor_profile_for_edit(user_id): includes inactive fees and slots. */
@@ -267,24 +273,24 @@ export interface TutorProfileForEdit {
   offers_home_tuition: boolean
   offers_online_tuition: boolean
   offers_tutor_home_tuition: boolean
-  home_locality_id: Id | null
+  tutor_home_area: LocationArea | null
   time_zone: string
   profile_status: ProfileStatus
   language_ids: Id[]
-  service_area_locality_ids: Id[]
+  student_home_areas: LocationArea[]
   fee_options: EditableFeeOption[]
   availability: EditableSlot[]
   offering_rows: OfferingRow[]
 }
 /**
  * Editing any of these on a PUBLISHED profile sends it back to pending_review (fn_tutor_profile_guard).
- * Nuance: home_locality_id only counts while offers_tutor_home_tuition is true.
+ * Nuance: tutor_home_area (Service Area or Locality, not the landmark) only counts while offers_tutor_home_tuition is true.
  * Adding OR removing offerings (add_tutor_offerings / remove_tutor_offerings) does the same, via
  * trg_offering_review_insert / _delete, even though offerings are not a profile field. The tutor must be told.
  */
-export const REVIEW_TRIGGER_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'home_locality_id'] as const
+export const REVIEW_TRIGGER_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'tutor_home_area'] as const
 export type ReviewTriggerField = (typeof REVIEW_TRIGGER_FIELDS)[number]
-export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, Exclude<ReviewTriggerField, 'photo_url'>>>
+export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, Exclude<ReviewTriggerField, 'photo_url'> | 'student_home_areas'>>
 export interface ProfilePhotoResult { photo_url: string | null; cleanup_pending: boolean }
 
 /** add_tutor_offerings / remove_tutor_offerings(tutor_id, board_id, from_grade_id, to_grade_id, subject_ids) */
