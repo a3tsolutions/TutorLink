@@ -1,17 +1,16 @@
 /**
  * Tutor dashboard editors on the shared API (api.tutor.*). Every change goes through `run`, which shows the outcome and reloads
  * the dashboard data only when the change worked; a failed change keeps what the person typed so they can fix it and retry.
- * No demo-store imports: rules are enforced by the API (demo adapter or backend) and its message is shown on failure.
+ * No demo-store imports: rules are enforced by the API and its message is shown on failure.
  */
 import { useRef, useState } from 'react'
 import { AlertTriangle, CalendarPlus, FileCheck2, Plus, Trash2 } from 'lucide-react'
-import { apiIsLive, hhmm, toNumber, type EducationLevel, type FeeUnit, type Id, type TeachingMode, type TutorDashboard, type TutorProfileForEdit, type TutorProfilePatch } from '../../api'
+import { hhmm, toNumber, GENDERS, type EducationLevel, type FeeUnit, type Gender, type Id, type TeachingMode, type TutorDashboard, type TutorProfileForEdit, type TutorProfilePatch } from '../../api'
 import { DAYS, DAY_NAMES } from '../../data/discovery'
 import { OFFERINGS_BACK_NOTICE, REVIEW_BACK_NOTICE, offeringChangeOf, sameIds, taughtSubjectIds, type RunAction } from '../../data/tutorDashboard'
 import { monthlyEstimate } from '../../data/tutorModel'
 import type { ReferenceLookups } from '../../data/useReferenceData'
-import { FEE_UNIT_LABEL } from '../../db/queries'
-import { MODES, MODE_FLAG, MODE_LABEL } from '../../db/rules'
+import { FEE_UNIT_LABEL, MODES, MODE_FLAG, MODE_LABEL } from '../../data/teaching'
 import { useReportUnsaved } from '../../data/unsavedChanges'
 import { locationErrors, locationPatch, type LocationArea } from '../../data/locationAreas'
 import { LocationAreaFields } from './LocationAreaFields'
@@ -34,7 +33,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
   const [photoBusy, setPhotoBusy] = useState(false)
   const [confirmPhotoRemoval, setConfirmPhotoRemoval] = useState(false)
   const [v, setV] = useState(() => ({
-    bio: edit.bio ?? '', qualifications_summary: edit.qualifications_summary, experience_years: String(toNumber(edit.experience_years) ?? 0),
+    bio: edit.bio ?? '', qualifications_summary: edit.qualifications_summary, experience_years: String(toNumber(edit.experience_years) ?? 0), gender: (edit.gender ?? '') as Gender | '',
     offers_home_tuition: edit.offers_home_tuition, offers_online_tuition: edit.offers_online_tuition, offers_tutor_home_tuition: edit.offers_tutor_home_tuition,
     tutor_home_area: edit.tutor_home_area, student_home_areas: edit.student_home_areas,
   }))
@@ -50,6 +49,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     if (bio !== ((edit.bio ?? '').trim() || null)) patch.bio = bio
     if (v.qualifications_summary.trim() !== edit.qualifications_summary) patch.qualifications_summary = v.qualifications_summary.trim()
     if (exp !== toNumber(edit.experience_years)) patch.experience_years = exp
+    if (v.gender && v.gender !== edit.gender) patch.gender = v.gender
     if (v.offers_home_tuition !== edit.offers_home_tuition) patch.offers_home_tuition = v.offers_home_tuition
     if (v.offers_online_tuition !== edit.offers_online_tuition) patch.offers_online_tuition = v.offers_online_tuition
     if (v.offers_tutor_home_tuition !== edit.offers_tutor_home_tuition) patch.offers_tutor_home_tuition = v.offers_tutor_home_tuition
@@ -63,6 +63,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
   const save = async () => {
     const exp = Number(v.experience_years)
     if (v.experience_years.trim() === '' || !Number.isFinite(exp) || exp < 0) { notify('Enter years of experience (0 or more).', 'error'); return }
+    if (!v.gender) { notify('Choose your gender. It is required and shown on your public profile.', 'error'); return }
     const patch = changes()
     if (!Object.keys(patch).length) { notify('Nothing to save: no changes yet.', 'info'); return }
     const problems = locationErrors(v)
@@ -72,7 +73,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     setBusy(true)
     const r = await run((api) => api.tutor.updateProfile(patch))
     setBusy(false)
-    if (!r.ok || !apiIsLive) return // the demo store words its own message
+    if (!r.ok) return
     if (wasPublished && r.value.profile_status !== 'published') notify(REVIEW_BACK_NOTICE, 'info')
     else notify('Profile saved.', 'success')
   }
@@ -83,7 +84,7 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
     setPhotoBusy(true)
     const result = await run((api) => api.tutor.uploadProfilePhoto(photoFile))
     setPhotoBusy(false)
-    if (!result.ok || !apiIsLive) return
+    if (!result.ok) return
     setPhotoFile(null)
     if (photoInput.current) photoInput.current.value = ''
     notify(result.value.cleanup_pending ? 'Photo updated. The previous stored photo still needs cleanup.' : 'Profile photo updated.', result.value.cleanup_pending ? 'info' : 'success')
@@ -107,23 +108,24 @@ export function ProfileForm({ edit, L, run }: EditorProps) {
       <TextField label="Qualifications summary" required value={v.qualifications_summary} onChange={(e) => setV({ ...v, qualifications_summary: e.target.value })} />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Years of experience" type="number" step="0.5" min={0} value={v.experience_years} onChange={(e) => setV({ ...v, experience_years: e.target.value })} />
+        <SelectField label="Gender" required value={v.gender} onChange={(e) => setV({ ...v, gender: e.target.value as Gender | '' })} hint="Shown on your public profile.">
+          <option value="">Select</option>{GENDERS.map((g) => <option key={g} value={g}>{g}</option>)}
+        </SelectField>
       </div>
       <section className="rounded-xl border border-line p-4" aria-label="Profile photo">
         <div className="flex items-center gap-3">
           <Avatar name="Your profile" size={64} src={edit.photo_url} />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-forest-deep">Profile photo</p>
-            {apiIsLive ? <>
-              <input ref={photoInput} aria-label="Choose profile photo" type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(event) => setPhotoFile(event.target.files?.[0] ?? null)} />
+            <input ref={photoInput} aria-label="Choose profile photo" type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(event) => setPhotoFile(event.target.files?.[0] ?? null)} />
               <p className="mt-1 text-xs">JPEG or PNG, up to 2 MB. Uploading replaces your current photo.</p>
               {photoFile && <p className="mt-1 text-xs">Selected: {photoFile.name}</p>}
-            </> : <p className="text-xs">Photo upload is available when connected to the TutorLink API.</p>}
           </div>
         </div>
-        {apiIsLive && <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" loading={photoBusy} disabled={photoBusy} onClick={() => photoFile ? void uploadPhoto() : photoInput.current?.click()}>{photoFile ? 'Upload selected photo' : edit.photo_url ? 'Replace photo' : 'Upload photo'}</Button>
           {edit.photo_url && <Button size="sm" variant="secondary" disabled={photoBusy} onClick={() => setConfirmPhotoRemoval(true)}>Remove photo</Button>}
-        </div>}
+        </div>
       </section>
       <div className="flex flex-wrap gap-2">
         {MODES.map((m) => {
@@ -187,7 +189,6 @@ export function OfferingsEditor({ edit, L, run }: EditorProps) {
     setBusy(false)
     if (!r.ok) return // keep the chosen board, classes and subjects so the person can fix them
     setF({ ...f, subjects: [] })
-    if (!apiIsLive) return
     const n = r.value.rows_changed
     if (!n) notify('Those offerings already exist.', 'info')
     else if (wasPublished) notify(OFFERINGS_BACK_NOTICE, 'info')
@@ -200,7 +201,7 @@ export function OfferingsEditor({ edit, L, run }: EditorProps) {
     if (!change) return false
     const r = await run((api) => api.tutor.removeOfferings(change))
     if (!r.ok) return false
-    if (apiIsLive) notify(wasPublished ? OFFERINGS_BACK_NOTICE : `${r.value.rows_changed} offering${r.value.rows_changed === 1 ? '' : 's'} removed.`, wasPublished ? 'info' : 'success')
+    notify(wasPublished ? OFFERINGS_BACK_NOTICE : `${r.value.rows_changed} offering${r.value.rows_changed === 1 ? '' : 's'} removed.`, wasPublished ? 'info' : 'success')
     return true
   }
 
@@ -374,10 +375,9 @@ export function AvailabilityManager({ edit, run }: Pick<EditorProps, 'edit' | 'r
 
 // ---------- verification documents ----------
 export function Documents({ dash, run }: { dash: TutorDashboard; run: RunAction }) {
-  const [refs, setRefs] = useState<Record<'identity' | 'qualification', string>>({ identity: '', qualification: '' })
   const [files, setFiles] = useState<Record<'identity' | 'qualification', File | null>>({ identity: null, qualification: null })
   const [busy, setBusy] = useState<'identity' | 'qualification' | null>(null)
-  useReportUnsaved(refs.identity.trim() !== '' || refs.qualification.trim() !== '' || !!files.identity || !!files.qualification)
+  useReportUnsaved(!!files.identity || !!files.qualification)
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {(['identity', 'qualification'] as const).map((type) => {
@@ -394,8 +394,7 @@ export function Documents({ dash, run }: { dash: TutorDashboard; run: RunAction 
             </p>
             {canUpload && (
               <div className="mt-4 space-y-2">
-                {apiIsLive ? <>
-                  <label className="label" htmlFor={`verification-${type}`}>Choose a PDF, JPG or PNG file</label>
+                <label className="label" htmlFor={`verification-${type}`}>Choose a PDF, JPG or PNG file</label>
                   <input key={files[type]?.name ?? 'empty'} id={`verification-${type}`} className="input" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(e) => setFiles({ ...files, [type]: e.currentTarget.files?.[0] ?? null })} />
                   <p className="text-xs">Maximum size: 3 MB. Your file is stored privately and only the review team can view it.</p>
                   {files[type] && <p className="text-sm" aria-live="polite">Selected: {files[type]!.name}</p>}
@@ -407,15 +406,6 @@ export function Documents({ dash, run }: { dash: TutorDashboard; run: RunAction 
                     setBusy(null)
                     if (r.ok) setFiles({ ...files, [type]: null })
                   }}>Upload for review</Button>
-                </> : <>
-                  <TextField label="Document reference" hint="Demo mode accepts a document reference. File uploads are available in API mode." value={refs[type]} onChange={(e) => setRefs({ ...refs, [type]: e.target.value })} placeholder={`${type}-document.pdf`} />
-                  <Button size="sm" loading={busy === type} disabled={!refs[type].trim()} onClick={async () => {
-                    setBusy(type)
-                    const r = await run((api) => api.tutor.submitVerification({ verification_type: type, document_reference: refs[type].trim() }), 'Document submitted for review.')
-                    setBusy(null)
-                    if (r.ok) setRefs({ ...refs, [type]: '' })
-                  }}>Submit for checking</Button>
-                </>}
               </div>
             )}
           </section>

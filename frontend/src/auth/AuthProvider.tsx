@@ -1,14 +1,11 @@
 /**
- * Session state for API mode. The backend owns authentication; this provider only mirrors
+ * Session state. The backend owns authentication; this provider only mirrors
  * "who is signed in" (from GET /auth/me) so the UI can pick the right navigation and guard routes.
  * The user id it holds is for display and routing, never sent back as proof of identity.
- *
- * In demo mode there are no accounts: the provider stays anonymous, makes no network calls, and the
- * existing "Act as" demo menu remains the only way to switch sample people.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { apiIsLive, httpApi, onUnauthorized, userMessage, type LoginInput, type Role, type SessionUser, type SignUpInput } from '../api'
+import { httpApi, onUnauthorized, userMessage, type LoginInput, type Role, type SessionUser, type SignUpInput } from '../api'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous' | 'error'
 
@@ -32,14 +29,13 @@ const Ctx = createContext<AuthValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const nav = useNavigate()
   const [user, setUser] = useState<SessionUser | null>(null)
-  const [status, setStatus] = useState<AuthStatus>(apiIsLive ? 'loading' : 'anonymous')
+  const [status, setStatus] = useState<AuthStatus>('loading')
   const [error, setError] = useState<string | null>(null)
   const [sessionExpired, setSessionExpired] = useState(false)
   const statusRef = useRef<AuthStatus>(status)
   statusRef.current = status
 
   const restore = useCallback(async () => {
-    if (!apiIsLive) return
     setStatus('loading'); setError(null)
     try {
       const u = await httpApi.auth.currentUser()
@@ -54,7 +50,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Any protected request that comes back 401 ends the local session and sends the person to log in.
   // A 401 while nobody is signed in (for example a public screen) is not an expired session and must not redirect.
   useEffect(() => {
-    if (!apiIsLive) return
     return onUnauthorized(() => {
       if (statusRef.current !== 'authenticated') return
       setUser(null); setStatus('anonymous'); setSessionExpired(true)

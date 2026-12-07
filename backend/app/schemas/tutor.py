@@ -16,6 +16,7 @@ from app.schemas.common import BigintId
 from app.schemas.tutors import OfferingRowOut
 
 ProfileStatus = Literal["draft", "pending_review", "published", "rejected", "changes_requested"]
+Gender = Literal["Male", "Female", "Other"]
 
 MAX_SUBJECTS_PER_CHANGE = 60
 MAX_LANGUAGES = 30
@@ -47,6 +48,7 @@ class TutorProfilePatch(BaseModel):
     bio: str | None = Field(default=None, max_length=2000)
     qualifications_summary: str | None = Field(default=None, max_length=1000)
     experience_years: Decimal | None = Field(default=None, ge=0, le=80, max_digits=4, decimal_places=1)
+    gender: Gender | None = None
     offers_home_tuition: bool | None = None
     offers_online_tuition: bool | None = None
     offers_tutor_home_tuition: bool | None = None
@@ -61,7 +63,7 @@ class TutorProfilePatch(BaseModel):
     @model_validator(mode="after")
     def _not_null_columns(self) -> "TutorProfilePatch":
         # qualifications_summary, experience_years and the three mode flags are NOT NULL columns: sending null is wrong.
-        for name in ("qualifications_summary", "experience_years", "offers_home_tuition",
+        for name in ("qualifications_summary", "experience_years", "offers_home_tuition", "gender",
                      "offers_online_tuition", "offers_tutor_home_tuition", "student_home_areas"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null.")
@@ -255,6 +257,7 @@ class TutorProfileForEditOut(BaseModel):
     bio: str | None = None
     qualifications_summary: str
     experience_years: float
+    gender: Gender | None = None
     photo_url: str | None = None
     offers_home_tuition: bool
     offers_online_tuition: bool

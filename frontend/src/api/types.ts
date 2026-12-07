@@ -24,6 +24,8 @@ export type ContactMethod = 'email' | 'phone'
 export type EducationLevel = 'Schooling' | 'Junior College'
 export type ProfileStatus = 'draft' | 'pending_review' | 'published' | 'rejected' | 'changes_requested'
 export type TeachingMode = 'home' | 'online' | 'tutor_home'
+export type Gender = 'Male' | 'Female' | 'Other'
+export const GENDERS: readonly Gender[] = ['Male', 'Female', 'Other']
 export type FeeUnit = 'hourly' | 'per_session' | 'monthly'
 export type VerificationType = 'identity' | 'qualification'
 export type VerificationStatus = 'pending' | 'approved' | 'rejected'
@@ -64,7 +66,8 @@ export interface LevelSubject { subject_id: Id; subject_name: string }
 // ---------- discovery: search_tutors() and get_public_tutor_profile() ----------
 export interface SearchParams {
   mode: TeachingMode
-  /** Required for `home` and `tutor_home`; ignored for `online`. */
+  /** Optional for every mode (ignored for `online`). A Region alone lists every tutor of that Region; a Locality narrows it. */
+  service_area?: string | null
   locality_id?: Id | null
   subject_id?: Id | null
   board_id?: Id | null
@@ -84,6 +87,8 @@ export interface SearchParams {
  * "not provided" and never fills it in from anywhere else. Reuses the shapes get_public_tutor_profile already returns.
  */
 export interface TutorSearchSummary {
+  /** Public. The backend sends it for every published tutor; absent only for tutors who have not chosen one yet. */
+  gender?: Gender | null
   /** Where the tutor teaches: Service Area, optional Locality, optional Specific Area / Landmark (public by product decision). */
   tutor_home_area?: PublicLocation | null
   student_home_areas?: PublicLocation[]
@@ -95,6 +100,8 @@ export interface TutorSearchSummary {
   service_areas?: PublicServiceArea[]
   /** Distinct weekdays (1 = Monday .. 7 = Sunday) with at least one active slot. */
   available_days?: number[]
+  /** Active weekly slots (database migration 014). The time-of-day filter needs them; absent means "not provided", never "no slots". */
+  availability?: PublicSlot[]
   /**
    * Verification status per document. The verified badge is shown only when BOTH are 'approved'.
    * The backend sends 'approved' for both on every public (published) tutor, because the database cannot publish a tutor
@@ -269,6 +276,8 @@ export interface TutorProfileForEdit {
   bio: string | null
   qualifications_summary: string
   experience_years: Decimal
+  /** Mandatory before the profile is submitted; null until the tutor chooses one. */
+  gender: Gender | null
   photo_url: string | null
   offers_home_tuition: boolean
   offers_online_tuition: boolean
@@ -290,7 +299,7 @@ export interface TutorProfileForEdit {
  */
 export const REVIEW_TRIGGER_FIELDS = ['bio', 'qualifications_summary', 'experience_years', 'photo_url', 'offers_home_tuition', 'offers_online_tuition', 'offers_tutor_home_tuition', 'tutor_home_area'] as const
 export type ReviewTriggerField = (typeof REVIEW_TRIGGER_FIELDS)[number]
-export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, Exclude<ReviewTriggerField, 'photo_url'> | 'student_home_areas'>>
+export type TutorProfilePatch = Partial<Pick<TutorProfileForEdit, Exclude<ReviewTriggerField, 'photo_url'> | 'student_home_areas'>> & { gender?: Gender }
 export interface ProfilePhotoResult { photo_url: string | null; cleanup_pending: boolean }
 
 /** add_tutor_offerings / remove_tutor_offerings(tutor_id, board_id, from_grade_id, to_grade_id, subject_ids) */

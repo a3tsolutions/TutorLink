@@ -5,8 +5,7 @@
  * Without a cache the tray repeated that on every route where it appears. Entries live for PROFILE_CACHE_TTL_MS, concurrent
  * requests for the same id share one promise, and a failed request is never kept, so "Try again" always asks the server again.
  *
- * Scope: public data only, in memory only (never stored), one cache per API instance. A new demo-data version (the demo store
- * changed) starts a fresh cache. A tutor that is not public (not_found) is cached as `null` for the same short time.
+ * Scope: public data only, in memory only (never stored), one cache per API instance. A tutor that is not public (not_found) is cached as `null` for the same short time.
  * The tutor profile page itself does not use this cache: it always shows fresh data.
  */
 import { isApiError } from '../api/errors'
@@ -19,16 +18,12 @@ export const PROFILE_CACHE_TTL_MS = 60_000
 export const PROFILE_CACHE_MAX_ENTRIES = 50
 
 interface Entry { at: number; promise: Promise<PublicTutorProfile | null> }
-const caches = new WeakMap<TutorLinkApi, { version: number; entries: Map<Id, Entry> }>()
+const caches = new WeakMap<TutorLinkApi, Map<Id, Entry>>()
 
 /** The public profile of `id`, or null when that tutor is not published. Other failures reject. */
-export function cachedProfile(api: TutorLinkApi, version: number, id: Id): Promise<PublicTutorProfile | null> {
-  let cache = caches.get(api)
-  if (!cache || cache.version !== version) {
-    cache = { version, entries: new Map() }
-    caches.set(api, cache)
-  }
-  const entries = cache.entries
+export function cachedProfile(api: TutorLinkApi, id: Id): Promise<PublicTutorProfile | null> {
+  const entries = caches.get(api) ?? new Map<Id, Entry>()
+  caches.set(api, entries)
   const hit = entries.get(id)
   if (hit && Date.now() - hit.at < PROFILE_CACHE_TTL_MS) return hit.promise
   const promise: Promise<PublicTutorProfile | null> = api.discovery.profile(id).catch((e: unknown) => {

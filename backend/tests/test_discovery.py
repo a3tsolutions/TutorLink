@@ -43,10 +43,11 @@ PROFILE_JSON = {
 }
 
 
+GENDER_ROWS = [{"tutor_id": 7, "gender": "Female"}]
 LOCATION_ROWS = [
-    {"tutor_id": 7, "mode": "home", "service_area": "Mumbai", "locality_id": 40, "locality_name": "Seven Bungalows", "specific_area": "Near the metro station"},
+    {"tutor_id": 7, "mode": "home", "service_area": "Mumbai", "locality_id": 40, "locality_name": "Seven Bungalows", "specific_area": "Near the park"},
     {"tutor_id": 7, "mode": "home", "service_area": "Thane", "locality_id": None, "locality_name": None, "specific_area": None},
-    {"tutor_id": 7, "mode": "tutor_home", "service_area": "Mumbai", "locality_id": None, "locality_name": None, "specific_area": "Opposite the park"},
+    {"tutor_id": 7, "mode": "tutor_home", "service_area": "Navi Mumbai", "locality_id": 41, "locality_name": "Vashi", "specific_area": None},
 ]
 
 
@@ -82,6 +83,12 @@ def calls(monkeypatch) -> dict[str, Any]:
         if tutor_id == 404:
             raise FakeDbError("TL404")
         return PROFILE_JSON
+
+    async def get_public_tutor_genders(conn, tutor_ids):
+        seen["genders_for"] = tutor_ids
+        return GENDER_ROWS
+
+    monkeypatch.setattr(public_tutors, "get_public_tutor_genders", get_public_tutor_genders)
 
     async def get_public_tutor_locations(conn, tutor_ids):
         seen["locations_for"] = tutor_ids
@@ -185,13 +192,35 @@ def test_search_tutor_home_passes_distance(client: TestClient, calls: dict[str, 
     assert float(calls["search"]["max_distance_km"]) == 5.0
 
 
+@pytest.mark.parametrize("mode", ["home", "tutor_home"])
+def test_search_needs_no_place_at_all(client: TestClient, calls: dict[str, Any], mode: str) -> None:
+    res = client.get("/v1/tutors/search", params={"mode": mode})
+    assert res.status_code == 200
+    assert calls["search"]["locality_id"] is None and calls["search"]["service_area"] is None
+
+
+@pytest.mark.parametrize("mode", ["home", "tutor_home"])
+def test_search_by_region_alone_passes_the_region(client: TestClient, calls: dict[str, Any], mode: str) -> None:
+    res = client.get("/v1/tutors/search", params={"mode": mode, "service_area": "  Mira-Bhayandar "})
+    assert res.status_code == 200
+    assert calls["search"]["service_area"] == "Mira-Bhayandar" and calls["search"]["locality_id"] is None
+
+
+def test_search_blank_region_means_no_region(client: TestClient, calls: dict[str, Any]) -> None:
+    assert client.get("/v1/tutors/search", params={"mode": "home", "service_area": "  "}).status_code == 200
+    assert calls["search"]["service_area"] is None
+
+
+def test_search_region_name_has_a_length_limit(client: TestClient) -> None:
+    res = client.get("/v1/tutors/search", params={"mode": "home", "service_area": "x" * 101})
+    assert res.status_code == 422 and "service_area" in res.json()["error"]["fields"]
+
+
 @pytest.mark.parametrize(
     "params, field",
     [
         ({}, "mode"),
         ({"mode": "teleport"}, "mode"),
-        ({"mode": "home"}, "locality_id"),
-        ({"mode": "tutor_home"}, "locality_id"),
         ({"mode": "tutor_home", "locality_id": 40, "max_distance_km": 11}, "max_distance_km"),
         ({"mode": "tutor_home", "locality_id": 40, "max_distance_km": -1}, "max_distance_km"),
         ({"mode": "online", "subject_id": "abc"}, "subject_id"),
@@ -237,15 +266,21 @@ def test_profile_has_all_sections_string_ids_and_no_private_fields(client: TestC
     assert "private@example.com" not in res.text
 
 
-def test_search_rows_and_profile_show_service_area_locality_and_specific_area(client: TestClient, calls: dict[str, Any]) -> None:
+def test_search_rows_and_profile_show_the_tutors_public_gender(client: TestClient, calls: dict[str, Any]) -> None:
+    row = client.get("/v1/tutors/search", params={"mode": "online"}).json()[0]
+    profile = client.get("/v1/tutors/7").json()
+    assert calls["genders_for"] == [7]
+    assert row["gender"] == "Female" and profile["gender"] == "Female"
+
+
+def test_search_rows_and_profile_show_where_the_tutor_teaches(client: TestClient, calls: dict[str, Any]) -> None:
     row = client.get("/v1/tutors/search", params={"mode": "online"}).json()[0]
     profile = client.get("/v1/tutors/7").json()
     assert calls["locations_for"] == [7]
     for body in (row, profile):
-        assert body["tutor_home_area"] == {
-            "service_area": "Mumbai", "locality_id": None, "locality_name": None, "specific_area": "Opposite the park"}
+        assert body["tutor_home_area"] == {"service_area": "Navi Mumbai", "locality_id": "41", "locality_name": "Vashi", "specific_area": None}
         assert body["student_home_areas"] == [
-            {"service_area": "Mumbai", "locality_id": "40", "locality_name": "Seven Bungalows", "specific_area": "Near the metro station"},
+            {"service_area": "Mumbai", "locality_id": "40", "locality_name": "Seven Bungalows", "specific_area": "Near the park"},
             {"service_area": "Thane", "locality_id": None, "locality_name": None, "specific_area": None},
         ]
 

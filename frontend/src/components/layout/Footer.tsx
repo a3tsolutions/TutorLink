@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom'
 import { Mail, MapPin, Phone } from 'lucide-react'
 import { Logo } from '../branding/Logo'
 import { BRAND } from '../../lib/brand'
-import { apiIsLive } from '../../api'
 
 const COLS = [
   {
@@ -102,10 +101,7 @@ export function Footer() {
 
       <div className="border-t border-white/10">
         <p className="container-page py-5 text-xs text-sage/70">
-          © {new Date().getFullYear()} {BRAND.name}
-          {apiIsLive
-            ? '.'
-            : '. Demonstration build — all tutor profiles, reviews and activity are sample data.'}
+          © {new Date().getFullYear()} {BRAND.name}.
         </p>
       </div>
     </footer>

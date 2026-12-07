@@ -1,6 +1,6 @@
 /**
  * Client-only state: saved tutors, compare list, search preferences and toasts.
- * It is NOT business data and does not depend on the demo database, so it works the same in demo and API mode.
+ * It is NOT business data, so it never goes to the backend.
  *
  * Persistence keeps the existing localStorage keys ('saved', 'compare', 'prefs' under the "tutorlink:" prefix).
  * Older versions stored tutor and locality ids as numbers; they are converted to string ids when loaded
@@ -51,8 +51,6 @@ interface ClientStateValue {
   setPrefs: (p: SearchPrefs) => void
   toasts: Toast[]
   notify: (text: string, kind?: ToastKind) => void
-  /** Clears saved tutors, the compare list and search preferences (used by "Reset demo data"). */
-  resetClientState: () => void
 }
 
 const Ctx = createContext<ClientStateValue | null>(null)
@@ -81,11 +79,10 @@ export function ClientStateProvider({ children }: { children: ReactNode }) {
     else setCompare([...compare, id])
   }, [compare, notify])
   const clearCompare = useCallback(() => setCompare([]), [])
-  const resetClientState = useCallback(() => { setSaved([]); setCompare([]); setPrefs(DEFAULT_PREFS) }, [])
 
   const value = useMemo<ClientStateValue>(() => ({
-    saved, toggleSaved, compare, toggleCompare, clearCompare, prefs, setPrefs, toasts, notify, resetClientState,
-  }), [saved, toggleSaved, compare, toggleCompare, clearCompare, prefs, toasts, notify, resetClientState])
+    saved, toggleSaved, compare, toggleCompare, clearCompare, prefs, setPrefs, toasts, notify,
+  }), [saved, toggleSaved, compare, toggleCompare, clearCompare, prefs, toasts, notify])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

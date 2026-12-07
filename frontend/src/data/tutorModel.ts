@@ -14,9 +14,9 @@
  *  - a class run (from_class..to_class) expands to the reference grades between them, same education level only.
  */
 import type {
-  Decimal, FeeUnit, Grade, Id, PublicLocation, PublicServiceArea, PublicSlot, PublicTutorProfile, TeachingMode, TutorSearchRow,
+  Decimal, FeeUnit, Gender, Grade, Id, PublicLocation, PublicServiceArea, PublicSlot, PublicTutorProfile, TeachingMode, TutorSearchRow,
 } from '../api'
-import { SESSIONS_PER_MONTH } from '../db/queries'
+import { SESSIONS_PER_MONTH } from './teaching'
 import { compareText } from './locationAreas'
 import type { ReferenceLookups } from './useReferenceData'
 
@@ -49,14 +49,18 @@ export interface TutorModel {
   /** Language names; only the full profile has them. */
   languages: string[]
   service_areas: PublicServiceArea[]
+  /** Public. null only when the tutor has not chosen one (legacy profiles). */
+  gender: Gender | null
   /** Service Area, optional Locality and optional Specific Area for each mode; empty when the tutor does not offer it. */
   tutor_home_area: PublicLocation | null
   student_home_areas: PublicLocation[]
   fee_options: TutorFee[]
   /** Distinct weekdays 1..7 with an active slot. */
   available_days: number[]
-  /** Full slots; only the full profile has them. */
+  /** Active weekly slots. Search rows carry them once the backend sends them (`hasSlots`); the full profile always does. */
   availability: PublicSlot[]
+  /** False when the row did not carry slots at all, so an empty `availability` means "unknown", not "none". */
+  hasSlots: boolean
   /** True only when the backend sent BOTH statuses and both are 'approved'. Never inferred. */
   verified: boolean
 }
@@ -89,7 +93,7 @@ export function toTutorModel(p: TutorSearchRow | PublicTutorProfile, L: Referenc
   const boardIds = [...new Set(offerings.map((o) => o.board_id))]
   const subjectIds = [...new Set(offerings.map((o) => o.subject_id))]
   const gradeIds = new Set(offerings.map((o) => o.grade_id))
-  const slots: PublicSlot[] = 'availability' in p ? p.availability : []
+  const slots: PublicSlot[] = p.availability ?? []
   const days = p.available_days ?? [...new Set(slots.map((a) => a.day_of_week))].sort((a, b) => a - b)
   return {
     tutor_id: p.tutor_id, full_name: p.full_name, bio: p.bio, qualifications_summary: p.qualifications_summary,
@@ -103,14 +107,16 @@ export function toTutorModel(p: TutorSearchRow | PublicTutorProfile, L: Referenc
     grades: L.grades.filter((g) => gradeIds.has(g.grade_id)),
     languages: 'languages' in p ? p.languages : [],
     service_areas: p.service_areas ?? [],
+    gender: p.gender ?? null,
     // Older data without the new fields falls back to what the search row and profile already carry (no Specific Area).
     tutor_home_area: p.tutor_home_area !== undefined ? p.tutor_home_area : (p.offers_tutor_home_tuition && p.home_locality_name
       ? { service_area: p.home_locality_name, locality_id: p.home_locality_id, locality_name: p.home_locality_id ? p.home_locality_name : null, specific_area: null } : null),
-    student_home_areas: [...(p.student_home_areas ?? (p.service_areas ?? []).map((a) => ({ service_area: a.city, locality_id: a.locality_id, locality_name: a.locality_id ? a.locality_name : null, specific_area: null })))]
+    student_home_areas: [...(p.student_home_areas?.length ? p.student_home_areas : (p.service_areas ?? []).map((a) => ({ service_area: a.city, locality_id: a.locality_id, locality_name: a.locality_id ? a.locality_name : null, specific_area: null })))]
       .sort((a, b) => compareText(a.service_area, b.service_area) || compareText(a.locality_name ?? '', b.locality_name ?? '')),
     fee_options: (p.fee_options ?? []).map((f) => ({ fee_option_id: f.fee_option_id, subject_id: f.subject_id, subject_name: f.subject_name, teaching_mode: f.teaching_mode, amount_inr: num(f.amount_inr), fee_unit: f.fee_unit })),
     available_days: days,
     availability: slots,
+    hasSlots: p.availability !== undefined,
     verified: p.identity_status === 'approved' && p.qualification_status === 'approved',
   }
 }

@@ -51,6 +51,7 @@ class Recorder:
         self.current_status: str | None = "pending_review"
         self.update_status = "draft"
         self.state = (True, False, False)  # offers home, offers tutor home, has a tutor-home area
+        self.gender: str | None = "Female"
 
     def seen(self, name: str) -> dict[str, Any]:
         return next(args for call, args in self.calls if call == name)
@@ -87,6 +88,7 @@ def rec(monkeypatch) -> Recorder:
     record("listed_localities", {7: "Mumbai", 8: "Thane"})
     record("replace_location_areas")
     record("get_mode_area_state", lambda: r.state)
+    record("get_gender", lambda: r.gender)
     return r
 
 
@@ -272,6 +274,52 @@ def test_submit_without_a_profile_is_404(client: TestClient, who: Who, rec: Reco
     who.user = make_user("tutor", tutor_id=None)
     assert client.post("/v1/me/tutor/submit", headers=HEADERS).status_code == 404
     assert rec.calls == []
+
+
+# ---------- gender ----------
+
+def test_edit_profile_returns_the_saved_gender(client: TestClient, rec: Recorder) -> None:
+    assert client.get("/v1/me/tutor/profile").json()["gender"] == "Female"
+    rec.gender = None
+    assert client.get("/v1/me/tutor/profile").json()["gender"] is None
+
+
+def test_dashboard_lists_gender_as_missing_only_when_it_is_not_set(client: TestClient, rec: Recorder) -> None:
+    assert client.get("/v1/me/tutor/dashboard").json()["missing_for_publication"] == ["bio"]
+    rec.gender = None
+    assert client.get("/v1/me/tutor/dashboard").json()["missing_for_publication"] == ["bio", "gender"]
+
+
+@pytest.mark.parametrize("value", ["Male", "Female", "Other"])
+def test_gender_is_saved_with_the_profile(client: TestClient, rec: Recorder, value: str) -> None:
+    assert _patch(client, {"gender": value}).status_code == 200
+    assert rec.seen("update_tutor_profile")["args"][1] == {"gender": value}
+
+
+@pytest.mark.parametrize("value", ["", "male", "Prefer not to say", "M", 1])
+def test_other_gender_values_are_rejected(client: TestClient, rec: Recorder, value: Any) -> None:
+    res = _patch(client, {"gender": value})
+    assert res.status_code == 422 and "gender" in res.json()["error"]["fields"]
+    assert rec.calls == []
+
+
+def test_gender_cannot_be_cleared(client: TestClient, rec: Recorder) -> None:
+    assert _patch(client, {"gender": None}).status_code == 422
+    assert rec.calls == []
+
+
+def test_submitting_without_a_gender_is_a_field_error(client: TestClient, rec: Recorder, conn: FakeConn) -> None:
+    rec.fail["submit_for_review"] = check_violation("chk_tutor_gender_required")
+    res = client.post("/v1/me/tutor/submit", headers=HEADERS)
+    assert res.status_code == 422 and "gender" in res.json()["error"]["fields"]
+    assert conn.rolled_back == 1
+
+
+def test_first_save_can_include_the_gender(client: TestClient, who: Who, rec: Recorder) -> None:
+    who.user = make_user("tutor", tutor_id=None)
+    res = _patch(client, {"gender": "Other", "offers_online_tuition": True})
+    assert res.status_code == 200
+    assert rec.seen("insert_tutor_profile")["args"][1]["gender"] == "Other"
 
 
 # ---------- offerings ----------

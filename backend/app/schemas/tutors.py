@@ -23,7 +23,10 @@ class SearchQuery(BaseModel):
     """Query string of GET /v1/tutors/search. Mirrors search_tutors() plus paging."""
 
     mode: TeachingMode
-    locality_id: BigintId | None = Field(default=None, validate_default=True)
+    # Both places are optional: a Region alone lists every tutor of that Region, a Locality narrows it, and neither lists
+    # everyone for the mode. Online lessons ignore both. A Locality brings its own Region (the database rejects a mismatch).
+    service_area: str | None = Field(default=None, max_length=100)
+    locality_id: BigintId | None = None
     subject_id: BigintId | None = None
     board_id: BigintId | None = None
     grade_id: BigintId | None = None
@@ -32,13 +35,11 @@ class SearchQuery(BaseModel):
     limit: int = PAGE_SIZE_DEFAULT
     offset: int = 0
 
-    @field_validator("locality_id")
+    @field_validator("service_area")
     @classmethod
-    def _locality_required_for_home_modes(cls, value: int | None, info: ValidationInfo) -> int | None:
-        mode = info.data.get("mode")
-        if mode in ("home", "tutor_home") and value is None:
-            raise ValueError("Choose a locality for this kind of tutoring.")
-        return value
+    def _blank_region_is_none(cls, value: str | None) -> str | None:
+        value = value.strip() if value else None
+        return value or None
 
     @field_validator("max_distance_km")
     @classmethod
@@ -60,15 +61,18 @@ class SearchQuery(BaseModel):
 
 
 class PublicLocationOut(BaseModel):
-    """One place a tutor teaches in: Service Area, then the optional Locality and Specific Area / Landmark.
-
-    The Specific Area is public by product decision (2026-12-05); migration 011 is where it is read.
-    """
+    """One place a tutor teaches: Service Area (Region), optional Locality, optional Specific Area / Landmark (migration 011)."""
 
     service_area: str
     locality_id: Id | None = None
     locality_name: str | None = None
     specific_area: str | None = None
+
+
+class PublicSlotOut(BaseModel):
+    day_of_week: int
+    start_time: str
+    end_time: str
 
 
 class TutorSearchRowOut(BaseModel):
@@ -89,8 +93,12 @@ class TutorSearchRowOut(BaseModel):
     distance_km: float | None = None
     identity_status: str | None = None
     qualification_status: str | None = None
+    gender: str | None = None
+    # Where the tutor teaches, per mode. Always sent (null / empty when the mode is not offered), so the card never has to guess.
     tutor_home_area: PublicLocationOut | None = None
-    student_home_areas: list[PublicLocationOut] = Field(default_factory=list)
+    student_home_areas: list[PublicLocationOut] = []
+    # Active weekly slots, so the time-of-day filter can run on search results (migration 014).
+    availability: list[PublicSlotOut] = []
 
 
 class OfferingRowOut(BaseModel):
@@ -115,12 +123,6 @@ class PublicServiceAreaOut(BaseModel):
     locality_id: Id | None = None  # a Service Area chosen without a Locality; locality_name then repeats the area
     locality_name: str
     city: str
-
-
-class PublicSlotOut(BaseModel):
-    day_of_week: int
-    start_time: str
-    end_time: str
 
 
 class PublicReviewOut(BaseModel):
@@ -149,8 +151,9 @@ class PublicTutorProfileOut(BaseModel):
     home_locality_name: str | None = None
     identity_status: str | None = None
     qualification_status: str | None = None
+    gender: str | None = None
     tutor_home_area: PublicLocationOut | None = None
-    student_home_areas: list[PublicLocationOut] = Field(default_factory=list)
+    student_home_areas: list[PublicLocationOut] = []
     languages: list[str]
     offerings: list[OfferingRowOut]
     fee_options: list[PublicFeeOptionOut]

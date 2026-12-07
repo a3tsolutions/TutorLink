@@ -1,6 +1,6 @@
 /**
  * Discovery data hooks: search results and lists of tutors by id, as TutorModel (string ids), through the shared TutorLinkApi.
- * Works the same in demo mode (demo adapter) and API mode (HTTP client). Failures surface as `error`; nothing is replaced by demo data.
+ * Failures surface as `error`; nothing is replaced by sample data.
  *
  * `status` is 'loading' while a request is in flight, even if `tutors` still holds the previous result:
  * a screen can keep showing that list (marked busy) instead of flashing a skeleton on every filter change.
@@ -8,8 +8,7 @@
 import { useMemo } from 'react'
 import { PAGE_SIZE_DEFAULT, type Id, type PublicTutorProfile } from '../api'
 import { useClientState } from '../state/ClientState'
-import { useApiVersion } from './ApiProvider'
-import { canSearch, refineTutors, toSearchParams, type Filters } from './discovery'
+import { refineTutors, toSearchParams, type Filters } from './discovery'
 import { cachedProfile } from './profileCache'
 import { toTutorModel, type TutorModel } from './tutorModel'
 import { useApiQuery, type QueryStatus } from './useApiQuery'
@@ -46,7 +45,7 @@ export function useTutorSearch(f: Filters): TutorSearchResult {
   const lookups = ref.lookups
   const key = JSON.stringify(toSearchParams(f))
   const q = usePagedQuery((api, offset, limit) => api.discovery.search({ ...toSearchParams(f), limit, offset }), [key], {
-    pageSize: SEARCH_PAGE_SIZE, idOf: (r) => r.tutor_id, enabled: canSearch(f),
+    pageSize: SEARCH_PAGE_SIZE, idOf: (r) => r.tutor_id,
   })
   const all = useMemo(() => (q.data && lookups ? q.data.map((r) => toTutorModel(r, lookups)) : undefined), [q.data, lookups])
   const tutors = useMemo(() => (all ? refineTutors(all, f) : undefined), [all, f])
@@ -64,11 +63,10 @@ export function useTutorSearch(f: Filters): TutorSearchResult {
  */
 function useProfilesFor(ids: Id[]): TutorListResult {
   const ref = useReferenceData()
-  const version = useApiVersion()
   const lookups = ref.lookups
   const key = ids.join(',')
   const q = useApiQuery(async (api) => {
-    const settled = await Promise.allSettled(ids.map((id) => cachedProfile(api, version, id)))
+    const settled = await Promise.allSettled(ids.map((id) => cachedProfile(api, id)))
     const rows: PublicTutorProfile[] = []
     for (const s of settled) {
       if (s.status === 'rejected') throw s.reason

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Check, RotateCcw, Sparkles } from 'lucide-react'
-import { apiIsLive, userMessage, type Id, type TeachingMode } from '../api'
+import { userMessage, type Id, type TeachingMode } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { useApi } from '../data/ApiProvider'
 import { DEFAULT_FILTERS, MODE_LABEL, TEACHING_MODES, type Filters } from '../data/discovery'
@@ -55,8 +55,8 @@ export default function RequirementBuilder() {
   const [savedName, setSavedName] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const done = step === STEPS.length
-  // A student profile can be saved only for a parent (demo: the sample parent).
-  const canSaveStudent = !apiIsLive || user?.role === 'parent'
+  // A student profile can be saved only for a signed-in parent.
+  const canSaveStudent = user?.role === 'parent'
 
   // One student profile per wizard visit. Going back to change lessons or locality and finishing again must update
   // this profile, never create a second one. `saving` also stops a double click from sending two creates.

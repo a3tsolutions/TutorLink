@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BadgeCheck, CalendarDays, GraduationCap, Languages, MapPin, School, ShieldAlert, Star, UserX } from 'lucide-react'
-import { apiIsLive, hhmm, idOrNull, isApiError, type Id, type PublicReview, type TeachingMode } from '../api'
+import { ArrowLeft, BadgeCheck, CalendarDays, GraduationCap, Languages, MapPin, School, ShieldAlert, Star, User, UserX } from 'lucide-react'
+import { hhmm, idOrNull, isApiError, type Id, type PublicReview, type TeachingMode } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { DAYS, DEFAULT_FILTERS, MODE_LABEL, TEACHING_MODES } from '../data/discovery'
 import type { Requirement } from '../data/matchModel'
@@ -10,7 +10,7 @@ import { useApiQuery } from '../data/useApiQuery'
 import { useReferenceData } from '../data/useReferenceData'
 import { useTutorSearch } from '../data/useTutorSearch'
 import { useClientState } from '../state/ClientState'
-import { FEE_UNIT_LABEL } from '../db/queries'
+import { FEE_UNIT_LABEL } from '../data/teaching'
 import { ModeIcon } from '../components/ui/Mode'
 import { BRAND } from '../lib/brand'
 import { EnquiryForm } from '../components/forms/EnquiryForm'
@@ -18,7 +18,8 @@ import { EnquiryThreadDrawer } from '../components/enquiry/EnquiryThreadDrawer'
 import { MatchPanel } from '../components/tutor/MatchPanel'
 import { SaveButton, TutorCard } from '../components/tutor/TutorCard'
 import { Button, ButtonLink } from '../components/ui/Button'
-import { Avatar, DemoNote, EmptyState, Rating, Stars, StatusPill, Tabs, VerifiedBadge } from '../components/ui/misc'
+import { EmptyState, Rating, Stars, StatusPill, Tabs, VerifiedBadge } from '../components/ui/misc'
+import { PhotoViewer } from '../components/ui/PhotoViewer'
 import { formatDate, formatINR, timeLabel, years } from '../lib/format'
 
 function Section({ title, children, icon }: { title: string; children: ReactNode; icon?: ReactNode }) {
@@ -109,7 +110,7 @@ function Reviews({ reviews, avg, count }: { reviews: PublicReview[]; avg: number
 function PlaceCard({ place }: { place: { service_area: string; locality_name?: string | null; specific_area?: string | null } }) {
   const landmark = place.specific_area?.trim()
   return (
-    <li className="min-w-0 rounded-xl border border-line bg-white p-3.5">
+    <li className="min-w-[11rem] max-w-full rounded-xl border border-line bg-white py-3.5 pl-3.5 pr-6">
       <p className="wrap-safe font-bold text-forest-deep">{place.service_area}</p>
       {place.locality_name && <p className="wrap-safe mt-0.5 text-sm font-semibold">{place.locality_name}</p>}
       {landmark && <p className="wrap-safe mt-1 flex items-start gap-1.5 text-sm"><MapPin className="mt-[3px] size-3.5 shrink-0 text-forest" aria-hidden />{landmark}</p>}
@@ -136,7 +137,7 @@ export default function TutorProfile() {
   const p = q.data
   const t = useMemo(() => (p && L ? toTutorModel(p, L) : undefined), [p, L])
 
-  const parentData = !apiIsLive || user?.role === 'parent'
+  const parentData = user?.role === 'parent'
   const students = useApiQuery((a) => a.parent.students(), [], { enabled: parentData })
   const [studentId, setStudentId] = useState<Id | null>(null)
   const [openEnquiry, setOpenEnquiry] = useState<Id | null>(null)
@@ -187,12 +188,13 @@ export default function TutorProfile() {
       <Link to="/tutors" className="group inline-flex items-center gap-1.5 text-sm font-semibold text-forest hover:underline"><ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" /> All tutors</Link>
 
       <header className="mt-5 grid gap-6 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-center">
-        <Avatar name={t.full_name} size={104} src={t.photo_url} />
+        <PhotoViewer name={t.full_name} size={104} src={t.photo_url} />
         <div className="min-w-0">
           <h1 className="display wrap-safe text-4xl sm:text-5xl">{t.full_name}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm font-semibold text-forest-deep">
             <Rating avg={t.avg_rating} count={t.review_count} />
             <span className="inline-flex items-center gap-1.5"><GraduationCap className="size-4 text-forest" />{years(t.experience_years)} experience</span>
+            {t.gender && <span className="inline-flex items-center gap-1.5"><User className="size-4 text-forest" aria-hidden />{t.gender}</span>}
             {t.verified && <VerifiedBadge />}
           </p>
           <p className="mt-2 flex flex-wrap gap-1.5">
@@ -206,7 +208,6 @@ export default function TutorProfile() {
           </Button>
         </div>
       </header>
-      {!apiIsLive && <div className="mt-4 max-w-xl"><DemoNote>Fictional demonstration profile. Documents and reviews are sample data.</DemoNote></div>}
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
@@ -237,13 +238,13 @@ export default function TutorProfile() {
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm font-bold"><MapPin className="size-4 text-forest" />Travels to</p>
                 {t.offers_home_tuition && t.student_home_areas.length > 0
-                  ? <ul className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{t.student_home_areas.map((a) => <PlaceCard key={a.service_area} place={a} />)}</ul>
+                  ? <ul className="mt-2 flex flex-wrap gap-3">{t.student_home_areas.map((a) => <PlaceCard key={a.service_area} place={a} />)}</ul>
                   : <p className="wrap-safe mt-1">{t.offers_home_tuition ? '—' : 'Doesn’t travel to students'}</p>}
               </div>
               <div className="grid gap-6 sm:grid-cols-2">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-bold"><School className="size-4 text-forest" />Teaches at own home</p>
-                  {t.tutor_home_area ? <ul className="mt-2"><PlaceCard place={t.tutor_home_area} /></ul> : <p className="wrap-safe mt-1">No</p>}
+                  {t.tutor_home_area ? <ul className="mt-2 flex"><PlaceCard place={t.tutor_home_area} /></ul> : <p className="wrap-safe mt-1">No</p>}
                 </div>
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-bold"><Languages className="size-4 text-forest" />Teaches in</p>

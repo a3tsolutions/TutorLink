@@ -15,6 +15,7 @@ EDITABLE_COLUMNS = (
     "bio",
     "qualifications_summary",
     "experience_years",
+    "gender",
     "offers_home_tuition",
     "offers_online_tuition",
     "offers_tutor_home_tuition",
@@ -34,6 +35,13 @@ async def set_profile_photo_url(conn: AsyncConnection, tutor_id: int, photo_url:
     async with conn.cursor() as cur:
         await cur.execute("UPDATE tutor_profiles SET photo_url = %s WHERE tutor_id = %s", (photo_url, tutor_id))
         return cur.rowcount == 1
+
+
+async def get_gender(conn: AsyncConnection, tutor_id: int) -> str | None:
+    async with conn.cursor() as cur:
+        await cur.execute("SELECT gender FROM tutor_profiles WHERE tutor_id = %s", (tutor_id,))
+        row = await cur.fetchone()
+    return row[0] if row else None
 
 
 async def get_tutor_dashboard(conn: AsyncConnection, user_id: int) -> dict[str, Any]:

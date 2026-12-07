@@ -1,9 +1,7 @@
-import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ClientStateProvider } from '../state/ClientState'
 import { AuthProvider } from '../auth/AuthProvider'
 import { ApiProvider } from '../data/ApiProvider'
-import { apiIsLive } from '../api'
 import { RequireRole } from '../auth/RequireRole'
 import { Layout, NotFound } from '../components/layout/Layout'
 import Home from '../pages/Home'
@@ -19,11 +17,10 @@ import ParentDashboard from '../pages/dashboard/ParentDashboard'
 import TutorDashboard from '../pages/dashboard/TutorDashboard'
 import AdminDashboard from '../pages/dashboard/AdminDashboard'
 
-const DemoStoreProvider = lazy(() => import('../demo/DemoStoreProvider'))
-
 export default function App() {
-  const routes = (
-    <BrowserRouter>
+  return (
+    <ClientStateProvider>
+      <BrowserRouter>
       <AuthProvider>
         <ApiProvider>
           <Routes>
@@ -48,16 +45,7 @@ export default function App() {
           </Routes>
         </ApiProvider>
       </AuthProvider>
-    </BrowserRouter>
-  )
-
-  return (
-    <ClientStateProvider>
-      {apiIsLive ? routes : (
-        <Suspense fallback={<div className="container-page py-16" role="status">Loading demo…</div>}>
-          <DemoStoreProvider>{routes}</DemoStoreProvider>
-        </Suspense>
-      )}
+      </BrowserRouter>
     </ClientStateProvider>
   )
 }

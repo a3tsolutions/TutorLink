@@ -63,6 +63,8 @@ def stubs(monkeypatch) -> Any:
         _stub(monkeypatch, reference_data, "get_reference_data", REFERENCE_JSON)
         _stub(monkeypatch, reference_data, "list_subjects_for_level", [])
         _stub(monkeypatch, public_tutors, "search_tutors", [])
+        _stub(monkeypatch, public_tutors, "get_public_tutor_genders", [])
+        _stub(monkeypatch, public_tutors, "get_public_tutor_locations", [])
 
         async def profile(conn: Any, tutor_id: int) -> dict[str, Any]:
             if tutor_id != 7:

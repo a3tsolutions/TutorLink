@@ -51,7 +51,7 @@ export default function ParentDashboard() {
       <div className="container-page py-16">
         {viewer.loading
           ? <LoadingBlock rows={3} />
-          : <EmptyState icon={<UserRound className="size-6" />} title="No parent selected">Choose a sample parent from the Demo menu.</EmptyState>}
+          : <EmptyState icon={<UserRound className="size-6" />} title="You’re not signed in">Log in with a parent account to see your dashboard.</EmptyState>}
       </div>
     )
   }

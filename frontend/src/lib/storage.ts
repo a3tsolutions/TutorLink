@@ -1,4 +1,4 @@
-/** Local persistence for NON-SENSITIVE demo state only. Never store passwords or tokens here. */
+/** Local persistence for small NON-SENSITIVE client preferences (saved tutors, compare list, search preferences). Never store passwords or tokens here. */
 const PREFIX = 'tutorlink:'
 
 export function load<T>(key: string, fallback: T): T {
@@ -14,14 +14,6 @@ export function save<T>(key: string, value: T) {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value))
   } catch {
-    /* storage unavailable: demo keeps working in memory */
-  }
-}
-
-export function clearDemoData() {
-  try {
-    Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k))
-  } catch {
-    /* ignore */
+    /* storage unavailable: the app keeps working in memory */
   }
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Circle, Eye, Inbox, Send, Star, UserRound } from 'lucide-react'
-import { PAGE_SIZE_MAX, apiIsLive, isApiError, toNumber, type Id, type InboxRow, type TutorDashboard as DashboardData } from '../../api'
+import { PAGE_SIZE_MAX, isApiError, toNumber, type Id, type InboxRow, type TutorDashboard as DashboardData } from '../../api'
 import { useApi } from '../../data/ApiProvider'
 import { attentionOf, isActiveEnquiry } from '../../data/enquiryRules'
 import { tabForMissing, verificationOf, type RunAction, type TutorTab } from '../../data/tutorDashboard'
@@ -85,7 +85,7 @@ export default function TutorDashboard() {
   const user = viewer.user
   const noProfile = dash.errorKind === 'not_found' || edit.errorKind === 'not_found'
   if (noProfile) {
-    return <div className="container-page py-16"><EmptyState icon={<UserRound className="size-6" />} title="No tutor profile yet" action={<ButtonLink to="/become-a-tutor">Create a tutor profile</ButtonLink>}>{apiIsLive ? 'This account has no tutor profile.' : 'Choose a sample tutor from the Demo menu, or create a profile.'}</EmptyState></div>
+    return <div className="container-page py-16"><EmptyState icon={<UserRound className="size-6" />} title="No tutor profile yet" action={<ButtonLink to="/become-a-tutor">Create a tutor profile</ButtonLink>}>This account has no tutor profile.</EmptyState></div>
   }
   if (dash.status === 'error' || edit.status === 'error' || inbox.status === 'error') {
     return (
@@ -112,7 +112,7 @@ export default function TutorDashboard() {
     setSubmitting(true)
     const r = await run((a) => a.tutor.submitForReview())
     setSubmitting(false)
-    if (!r.ok || !apiIsLive) return // the demo store words its own message
+    if (!r.ok) return
     // The database decides the status; say what it decided rather than assuming "pending review".
     if (r.value.profile_status === 'pending_review') notify('Submitted for review.', 'success')
     else notify(`Your profile status is now “${statusLabel(r.value.profile_status)}”.`, 'info')

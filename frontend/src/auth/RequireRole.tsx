@@ -1,22 +1,20 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ShieldAlert, WifiOff } from 'lucide-react'
-import { apiIsLive, type Role } from '../api'
+import { type Role } from '../api'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/misc'
 import { useAuth } from './AuthProvider'
 
 /**
  * Role-based route guard.
- * API mode: waits for the session check, sends anonymous visitors to /login, and shows a clear
- * "not allowed" screen to the wrong role. Demo mode: passes through, because demo identity is
- * chosen from the Demo menu and there are no real accounts to protect.
+ * Waits for the session check, sends anonymous visitors to /login, and shows a clear
+ * "not allowed" screen to the wrong role.
  * This is a convenience for the UI only; the backend must enforce permissions on every request.
  */
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { status, user, error, retry } = useAuth()
   const location = useLocation()
-  if (!apiIsLive) return <>{children}</>
 
   if (status === 'loading') {
     return <div role="status" className="container-page py-20 text-center text-sm font-semibold">Checking your session…</div>

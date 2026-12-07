@@ -8,7 +8,7 @@ const AVATAR_TONES = ['bg-sage text-forest', 'bg-amber/30 text-amber-ink', 'bg-f
  * photo_url is typed in by the tutor, so it is untrusted: only http(s), root-relative and data:image URLs are used, anything else falls back to
  * initials. No referrer is sent, so the address of the TutorLink page being viewed is not leaked to whatever host serves the picture.
  */
-const safePhotoSrc = (src?: string | null): string | null => {
+export const safePhotoSrc = (src?: string | null): string | null => {
   const s = src?.trim()
   return s && /^(https?:\/\/|\/(?!\/)|data:image\/)/i.test(s) ? s : null
 }
@@ -100,14 +100,6 @@ export function SafeImage({ src, alt, className, fallback }: { src: string; alt:
   const [failed, setFailed] = useState(false)
   if (failed) return <>{fallback}</>
   return <img src={src} alt={alt} className={className} referrerPolicy="no-referrer" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-}
-
-export function DemoNote({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-start gap-2 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-xs font-medium text-amber-ink">
-      <span className="mt-px shrink-0 font-bold">Demo</span><span className="wrap-safe">{children}</span>
-    </p>
-  )
 }
 
 /** Tabs with an indicator that slides to the active tab. */

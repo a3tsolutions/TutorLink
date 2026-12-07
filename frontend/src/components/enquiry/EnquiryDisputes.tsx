@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { apiIsLive, type CreateDisputeInput, type DisputeCase, type DisputeReason, type Id, type ThreadInteraction } from '../../api'
+import { type CreateDisputeInput, type DisputeCase, type DisputeReason, type Id, type ThreadInteraction } from '../../api'
 import { useApi } from '../../data/ApiProvider'
 import { useAction } from '../../data/useAction'
 import { useApiQuery } from '../../data/useApiQuery'
@@ -28,7 +28,6 @@ export function EnquiryDisputes({enquiryId,interactions}:{enquiryId:Id;interacti
   const [responseEvidence,setResponseEvidence]=useState<Record<string,{reference:string;label:string}>>({})
   const [appealText,setAppealText]=useState<Record<string,string>>({})
   const [busy,setBusy]=useState(false)
-  if(!apiIsLive)return <section aria-label="Disputes" className="mt-4 rounded-xl border border-line bg-white p-4"><h3 className="font-bold">Disputes</h3><p className="text-sm">Dispute management is available when connected to the TutorLink API.</p></section>
   const reload=()=>cases.refetch()
   const go=async(fn:()=>Promise<unknown>,message:string)=>{setBusy(true);const r=await act(fn,message);setBusy(false);if(r.ok)reload();return r.ok}
   if(cases.status==='error')return <section aria-label="Disputes" className="mt-4 rounded-xl border border-line bg-white p-4"><h3 className="font-bold">Disputes</h3>{cases.errorKind==='forbidden'?<p role="alert" className="mt-2 rounded-lg bg-danger/10 p-3 text-sm text-danger">Access denied. Only the parent or tutor involved in this enquiry may view its dispute case.</p>:<LoadError title="We couldn’t load dispute cases" message={cases.error} onRetry={reload}/>}</section>

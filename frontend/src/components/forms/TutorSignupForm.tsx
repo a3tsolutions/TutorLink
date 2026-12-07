@@ -1,23 +1,23 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Circle } from 'lucide-react'
-import { apiIsLive, isApiError, userMessage, type FeeUnit, type Id, type OfferingChange, type TeachingMode } from '../../api'
+import { isApiError, userMessage, GENDERS, type FeeUnit, type Gender, type Id, type OfferingChange, type TeachingMode } from '../../api'
 import { useAuth } from '../../auth/AuthProvider'
 import { useApi } from '../../data/ApiProvider'
 import { DAYS } from '../../data/discovery'
 import { useApiQuery } from '../../data/useApiQuery'
 import { useReferenceData } from '../../data/useReferenceData'
-import { MODES, MODE_LABEL } from '../../db/rules'
+import { MODES, MODE_LABEL } from '../../data/teaching'
 import { locationErrors, locationPatch, type LocationArea } from '../../data/locationAreas'
 import { LocationAreaFields } from '../tutor/LocationAreaFields'
 import { ModeIcon } from '../ui/Mode'
 import { Button, ButtonLink } from '../ui/Button'
 import { ChipGroup, SelectField, TextArea, TextField } from '../ui/Field'
-import { DemoNote, EmptyState } from '../ui/misc'
+import { EmptyState } from '../ui/misc'
 import { LoadError, LoadingBlock } from '../ui/QueryState'
 
 const empty = {
   full_name: '', email: '', phone: '', password: '', password2: '',
-  qualifications_summary: '', experience_years: '', bio: '',
+  qualifications_summary: '', experience_years: '', bio: '', gender: '' as Gender | '',
   home: true, tutor_home: false, online: false, tutorHomeArea: null as LocationArea | null, boards: [] as Id[],
   schFrom: '' as Id | '', schTo: '' as Id | '', schSubjects: [] as Id[], jcFrom: '' as Id | '', jcTo: '' as Id | '', jcSubjects: [] as Id[],
   studentAreas: [] as LocationArea[], languages: [] as Id[],
@@ -52,6 +52,7 @@ function validate(v: V, o: { account: boolean; password: boolean; order: (id: st
     }
   }
   if (!v.qualifications_summary.trim()) e.qualifications_summary = 'List your highest qualification.'
+  if (!v.gender) e.gender = 'Choose your gender. It is shown on your public profile.'
   const exp = Number(v.experience_years)
   if (v.experience_years === '' || exp < 0 || exp > 60) e.experience_years = 'Enter years of experience (0–60, decimals allowed).'
   if (v.bio.trim().length < 50) e.bio = `Write at least 50 characters (${v.bio.trim().length} so far).`
@@ -88,8 +89,8 @@ export function TutorSignupForm() {
   const auth = useAuth()
   const ref = useReferenceData()
   const L = ref.lookups
-  const signedInTutor = apiIsLive && auth.user?.role === 'tutor'
-  const wrongRole = apiIsLive && !!auth.user && auth.user.role !== 'tutor'
+  const signedInTutor = auth.user?.role === 'tutor'
+  const wrongRole = !!auth.user && auth.user.role !== 'tutor'
   const existing = useApiQuery((a) => a.tutor.profileForEdit(), [], { enabled: signedInTutor })
   const [v, setV] = useState<V>(empty)
   const [errors, setErrors] = useState<Errors>({})
@@ -109,7 +110,7 @@ export function TutorSignupForm() {
   if (!L) {
     return ref.status === 'error' ? <LoadError title="We couldn’t load the options" message={ref.error} onRetry={ref.refetch} /> : <LoadingBlock rows={3} />
   }
-  if (apiIsLive && !started) {
+  if (!started) {
     if (auth.status === 'loading') return <LoadingBlock rows={2} />
     if (auth.status === 'error') return <LoadError title="We couldn’t check your session" message={auth.error} onRetry={auth.retry} />
     if (wrongRole) return <EmptyState icon={<AlertTriangle className="size-6" />} title="You are signed in with a different account type">Log out first to create a tutor profile with a new tutor account.</EmptyState>
@@ -131,16 +132,14 @@ export function TutorSignupForm() {
         key: 'account', label: 'Create your account',
         run: () => {
           const input = { full_name: v.full_name.trim(), email: v.email.trim(), phone: v.phone.trim() || undefined, password: v.password, role: 'tutor' as const }
-          return apiIsLive
-            ? auth.register(input).then(() => auth.login({ email: input.email, password: input.password }))
-            : api.auth.signUp(input)
+          return auth.register(input).then(() => auth.login({ email: input.email, password: input.password }))
         },
       })
     }
     steps.push({
       key: 'profile', label: 'Save your profile',
       run: () => api.tutor.updateProfile({
-        bio: v.bio.trim(), qualifications_summary: v.qualifications_summary.trim(), experience_years: Number(v.experience_years),
+        bio: v.bio.trim(), qualifications_summary: v.qualifications_summary.trim(), experience_years: Number(v.experience_years), gender: v.gender as Gender,
         offers_home_tuition: v.home, offers_online_tuition: v.online, offers_tutor_home_tuition: v.tutor_home,
         ...locationPatch(locationState(v)),
       }),
@@ -166,7 +165,7 @@ export function TutorSignupForm() {
 
   const start = async (submitForReview: boolean) => {
     if (busy) return
-    const err = validate(v, { account: !signedInTutor && !doneRef.current.has('account'), password: apiIsLive, order })
+    const err = validate(v, { account: !signedInTutor && !doneRef.current.has('account'), password: true, order })
     setErrors(err)
     if (Object.keys(err).length) {
       setTimeout(() => document.querySelector('[aria-invalid="true"], fieldset [role="alert"]')?.closest('div, fieldset')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
@@ -203,10 +202,9 @@ export function TutorSignupForm() {
       <div className="rise py-6 text-center" role="status">
         <span className="mx-auto grid size-16 place-items-center rounded-full bg-sage"><CheckCircle2 className="pop size-9 text-forest" /></span>
         <h3 className="mt-3 text-2xl font-bold">{finished === 'submitted' ? 'Profile submitted for review' : 'Draft profile saved'}</h3>
-        <p className="mx-auto mt-2 max-w-md">{apiIsLive ? 'Your tutor profile is set up.' : 'Your demo tutor profile exists in this browser.'} Next, upload your identity and qualification documents from the dashboard. An admin then reviews everything before it is published.</p>
+        <p className="mx-auto mt-2 max-w-md">Your tutor profile is set up. Next, upload your identity and qualification documents from the dashboard. An admin then reviews everything before it is published.</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <ButtonLink to="/dashboard/tutor">Open my tutor dashboard</ButtonLink>
-          {!apiIsLive && <ButtonLink to="/admin" variant="secondary">See it in the admin queue</ButtonLink>}
         </div>
       </div>
     )
@@ -228,7 +226,7 @@ export function TutorSignupForm() {
             <TextField label="Full name" required value={v.full_name} onChange={txt('full_name')} error={errors.full_name} autoComplete="name" disabled={accountDone} />
             <TextField label="Email" type="email" required value={v.email} onChange={txt('email')} error={errors.email} autoComplete="email" disabled={accountDone} />
             <TextField label="Mobile number" type="tel" value={v.phone} onChange={txt('phone')} error={errors.phone} hint="Optional" autoComplete="tel" disabled={accountDone} />
-            {apiIsLive && !accountDone && <>
+            {!accountDone && <>
               <TextField label="Password" type="password" required value={v.password} onChange={txt('password')} error={errors.password} autoComplete="new-password" />
               <TextField label="Confirm password" type="password" required value={v.password2} onChange={txt('password2')} error={errors.password2} autoComplete="new-password" />
             </>}
@@ -236,6 +234,9 @@ export function TutorSignupForm() {
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Years of experience" type="number" step="0.5" min={0} required value={v.experience_years} onChange={txt('experience_years')} error={errors.experience_years} />
+          <SelectField label="Gender" required value={v.gender} onChange={txt('gender')} error={errors.gender} hint="Shown on your public profile.">
+            <option value="">Select</option>{GENDERS.map((g) => <option key={g} value={g}>{g}</option>)}
+          </SelectField>
         </div>
         <TextField label="Qualifications summary" required value={v.qualifications_summary} onChange={txt('qualifications_summary')} error={errors.qualifications_summary} placeholder="e.g. M.Sc. Mathematics, B.Ed." />
         <TextArea label="Bio" required value={v.bio} onChange={txt('bio')} error={errors.bio} hint="What you teach, how you teach, and who you work best with." />
@@ -327,9 +328,7 @@ export function TutorSignupForm() {
         </section>
       )}
 
-      {apiIsLive
-        ? <p className="text-xs">Your account and profile are saved in separate steps. If one fails you can try again without retyping anything.</p>
-        : <DemoNote>Creates a demo tutor in this browser only. No password is collected or stored; real sign-up needs the backend.</DemoNote>}
+      <p className="text-xs">Your account and profile are saved in separate steps. If one fails you can try again without retyping anything.</p>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" size="lg" loading={busy}>Submit for review</Button>
         <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={() => void start(false)}>Save as draft</Button>

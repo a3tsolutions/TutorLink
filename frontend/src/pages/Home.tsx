@@ -6,7 +6,6 @@ import { TutorCard, TutorCardSkeleton } from '../components/tutor/TutorCard'
 import { ButtonLink } from '../components/ui/Button'
 import { SafeImage, useReveal } from '../components/ui/misc'
 import { LogoMark } from '../components/branding/Logo'
-import { apiIsLive } from '../api'
 import { DEFAULT_FILTERS } from '../data/discovery'
 import type { TutorModel } from '../data/tutorModel'
 import { useReferenceData } from '../data/useReferenceData'
@@ -176,7 +175,7 @@ export default function Home() {
           <div className="reveal flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="display text-4xl">Highly rated tutors</h2>
-              <p className="mt-2">{apiIsLive ? 'Ratings come only from confirmed lessons.' : 'Demonstration profiles. Ratings come only from confirmed lessons.'}</p>
+              <p className="mt-2">Ratings come only from confirmed lessons.</p>
             </div>
             <ButtonLink to="/tutors?mode=online" variant="secondary">See all tutors</ButtonLink>
           </div>

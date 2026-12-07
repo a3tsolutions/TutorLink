@@ -1,5 +1,5 @@
 /**
- * Loads data through the shared TutorLinkApi (demo adapter or HTTP client, chosen by ApiProvider).
+ * Loads data through the shared TutorLinkApi (the HTTP client, provided by ApiProvider).
  *
  *   const q = useApiQuery((api) => api.discovery.search(params), [params])
  *   q.status: 'idle' | 'loading' | 'ready' | 'error'
@@ -7,14 +7,14 @@
  * - `deps` must keep the same LENGTH on every render. Put in it everything `load` reads.
  * - A newer request always wins: a slow earlier response never overwrites a later one, and nothing is set after unmount.
  * - While reloading, the previous `data` is kept (status 'loading'). On failure `data` is cleared and `error` is a
- *   readable message from userMessage(); a failure is never turned into demo data or an empty list.
+ *   readable message from userMessage(); a failure is never turned into sample data or an empty list.
  * - `enabled: false` makes no request and reports 'idle'.
- * - It reloads automatically when demo data changes (ApiProvider's version). In API mode the caller calls `refetch()` after a mutation.
+ * - The caller calls `refetch()` after a mutation.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isApiError, userMessage, type TutorLinkApi } from '../api'
 import type { ApiErrorKind } from '../api/errors'
-import { useApi, useApiVersion } from './ApiProvider'
+import { useApi } from './ApiProvider'
 
 export type QueryStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -35,7 +35,6 @@ export function useApiQuery<T>(
   options: { enabled?: boolean } = {},
 ): QueryResult<T> {
   const api = useApi()
-  const version = useApiVersion()
   const enabled = options.enabled ?? true
   const loadRef = useRef(load)
   loadRef.current = load
@@ -53,7 +52,7 @@ export function useApiQuery<T>(
     )
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, version, enabled, tick, ...deps])
+  }, [api, enabled, tick, ...deps])
 
   const refetch = useCallback(() => setTick((t) => t + 1), [])
   return { status: state.status, data: state.data, error: state.error, errorKind: state.errorKind, refetch }

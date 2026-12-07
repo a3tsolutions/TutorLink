@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { MapPin, Search, SearchX, SlidersHorizontal, X } from 'lucide-react'
-import { PAGE_SIZE_MAX, apiIsLive, userMessage, type Id, type TeachingMode } from '../api'
+import { Search, SearchX, SlidersHorizontal, X } from 'lucide-react'
+import { PAGE_SIZE_MAX, userMessage, type Id } from '../api'
 import { useAuth } from '../auth/AuthProvider'
 import { useApi } from '../data/ApiProvider'
-import { activeFilterCount, canSearch, DAY_NAMES, DEFAULT_FILTERS, filtersFromParams, filtersToParams, refineTutors, toSearchParams, type Filters, type SortKey } from '../data/discovery'
+import { activeFilterCount, DAY_NAMES, DEFAULT_FILTERS, periodLabel, filtersFromParams, filtersToParams, refineTutors, toSearchParams, type Filters, type SortKey } from '../data/discovery'
 import { matchTutor, type Requirement } from '../data/matchModel'
 import { toTutorModel } from '../data/tutorModel'
 import { useApiQuery } from '../data/useApiQuery'
@@ -24,49 +24,10 @@ const SORTS: { value: SortKey; label: string }[] = [
   { value: 'fee-low', label: 'Fee: low to high' }, { value: 'fee-high', label: 'Fee: high to low' },
 ]
 
+/** As many cards per row as fit at 300px or more; on a full-width desktop that is three, on a phone one. Cards keep the same width however few results there are. */
+const CARD_GRID = 'grid gap-5 grid-cols-[repeat(auto-fill,minmax(300px,1fr))]'
+
 interface Chip { label: string; clear: Partial<Filters> }
-
-/** Shown for home search until a locality is chosen, because search_tutors('home') requires one. Tutor counts load only when asked. */
-function LocalityPicker({ onPick, mode }: { onPick: (id: Id) => void; mode: Exclude<TeachingMode, 'online'> }) {
-  const { lookups: L } = useReferenceData()
-  const api = useApi()
-  const [counts, setCounts] = useState<Record<Id, number> | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-
-  const loadCounts = async () => {
-    if (!L) return
-    setBusy(true); setErr(null)
-    try {
-      const entries = await Promise.all(L.localities.map(async (l) => [l.locality_id, (await api.discovery.search({ mode, locality_id: l.locality_id, limit: PAGE_SIZE_MAX })).length] as const))
-      setCounts(Object.fromEntries(entries))
-    } catch (e) { setErr(userMessage(e)) } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="fade-in rounded-2xl border border-line bg-white p-6 sm:p-8">
-      <span className="grid size-12 place-items-center rounded-full bg-sage text-forest"><MapPin className="size-6" /></span>
-      <h2 className="mt-4 text-2xl font-bold">{mode === 'home' ? 'Where should the tutor come?' : 'Where do you live?'}</h2>
-      <p className="mt-1 max-w-lg">{mode === 'home' ? 'Home tutors are matched to the neighbourhoods they travel to.' : 'We’ll show tutors who teach from their home in your neighbourhood.'} Pick yours, or switch to online lessons.</p>
-      {L && !counts && <div className="mt-4"><Button variant="secondary" size="sm" onClick={loadCounts} disabled={busy}>{busy ? 'Counting tutors…' : 'Show how many tutors in each area'}</Button></div>}
-      {err && <p role="alert" className="mt-3 text-sm font-semibold text-danger">{err}</p>}
-      <ul className="stagger mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {(L?.localities ?? []).map((l) => {
-          const n = counts?.[l.locality_id]
-          return (
-            <li key={l.locality_id}>
-              <button onClick={() => onPick(l.locality_id)} className="press card-hover flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-ivory px-4 py-3.5 text-left">
-                <span className="min-w-0 truncate font-bold text-forest-deep">{l.locality_name}</span>
-                {n !== undefined && <span className="shrink-0 text-sm font-semibold">{n >= PAGE_SIZE_MAX ? `${PAGE_SIZE_MAX}+` : n} {n === 1 ? 'tutor' : 'tutors'}</span>}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-      {!L && <p className="mt-4 text-sm" aria-live="polite">Loading areas…</p>}
-    </div>
-  )
-}
 
 export default function FindTutors() {
   const api = useApi()
@@ -89,13 +50,12 @@ export default function FindTutors() {
   }
   const search = useTutorSearch(f)
   const results = search.tutors ?? []
-  const needsLocality = !canSearch(f)
-  const firstLoad = !needsLocality && !search.tutors && search.status !== 'error'
+  const firstLoad = !search.tutors && search.status !== 'error'
   const busy = search.status === 'loading' && !!search.tutors
   const n = activeFilterCount(f)
 
-  // A student profile gives match scores; the first student of the signed-in parent (or the demo parent) is used. Optional: no student, no scores.
-  const parentData = !apiIsLive || user?.role === 'parent'
+  // A student profile gives match scores; the first student of the signed-in parent is used. Optional: no student, no scores.
+  const parentData = user?.role === 'parent'
   const students = useApiQuery((a) => a.parent.students(), [], { enabled: parentData })
   const student = students.data?.[0]
   const requirement: Requirement = {
@@ -107,6 +67,7 @@ export default function FindTutors() {
 
   const chips: Chip[] = L ? ([
     f.mode !== 'online' && f.locality_id && { label: L.localityName(f.locality_id), clear: { locality_id: null } },
+    f.mode !== 'online' && !f.locality_id && f.service_area && { label: f.service_area, clear: { service_area: null } },
     f.q && { label: `“${f.q}”`, clear: { q: '' } },
     f.subject_id && { label: L.subjectName(f.subject_id), clear: { subject_id: null } },
     f.board_id && { label: L.boardName(f.board_id), clear: { board_id: null } },
@@ -115,6 +76,7 @@ export default function FindTutors() {
     f.budget && { label: `Up to ${formatINR(f.budget)}/month`, clear: { budget: null } },
     f.exp && { label: `${f.exp}+ years`, clear: { exp: 0 } },
     f.day && { label: `Free on ${DAY_NAMES[f.day - 1]}`, clear: { day: null } },
+    f.times.length > 0 && { label: `${f.times.map(periodLabel).join(' or ')} slots`, clear: { times: [] } },
   ].filter(Boolean) as Chip[]) : []
 
   // "What would give results?" is checked only when asked: it needs one search per filter that could be removed.
@@ -133,24 +95,24 @@ export default function FindTutors() {
         if (!p) { p = api.discovery.search({ ...toSearchParams(g), limit: PAGE_SIZE_MAX }); inFlight.set(k, p) }
         return p
       }
-      const options = chips.filter((c) => !('locality_id' in c.clear)).map((c) => ({ c, g: { ...f, ...c.clear } }))
+      const options = chips.map((c) => ({ c, g: { ...f, ...c.clear } }))
       if (f.mode !== 'online') options.push({ c: { label: 'Switch to online', clear: { mode: 'online' } }, g: { ...f, mode: 'online' } })
       const counted = await Promise.all(options.map(async ({ c, g }) => ({
         label: c.label, clear: c.clear,
-        count: canSearch(g) ? refineTutors((await rowsFor(g)).map((r) => toTutorModel(r, L)), g).length : 0,
+        count: refineTutors((await rowsFor(g)).map((r) => toTutorModel(r, L)), g).length,
       })))
       setSuggestion({ key: paramsKey, best: counted.sort((a, b) => b.count - a.count)[0] ?? null })
     } catch (e) { setSuggestErr(userMessage(e)) } finally { setSuggesting(false) }
   }
   const best = suggestion?.key === paramsKey ? suggestion.best : null
-  const clearAll = () => { setQ(''); setParams(filtersToParams({ ...DEFAULT_FILTERS, mode: f.mode, locality_id: f.locality_id }), { replace: true }) }
+  const clearAll = () => { setQ(''); setParams(filtersToParams({ ...DEFAULT_FILTERS, mode: f.mode, service_area: f.service_area, locality_id: f.locality_id }), { replace: true }) }
 
   return (
-    <div className="container-page py-8">
+    <div className="container-page max-w-[96rem] py-8">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="display text-4xl sm:text-5xl">Find a tutor</h1>
-          <p className="mt-1">{apiIsLive ? 'Published tutors.' : 'Published demonstration profiles.'} {MODE_HINT[f.mode]}.</p>
+          <p className="mt-1">Published tutors. {MODE_HINT[f.mode]}.</p>
         </div>
         <form className="flex w-full gap-2 md:max-w-md" role="search" onSubmit={(e) => { e.preventDefault(); set({ q }) }}>
           <label className="relative min-w-0 flex-1">
@@ -177,7 +139,7 @@ export default function FindTutors() {
           <div className="mb-4 lg:hidden"><ModeToggle value={f.mode} onChange={(mode) => set({ mode })} /></div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="results-heading" className="text-base font-bold" aria-live="polite">
-              {needsLocality ? 'Choose a locality' : search.status === 'error' ? 'Could not load tutors' : firstLoad ? 'Loading tutors…' : search.hasMore ? `Showing ${results.length} ${results.length === 1 ? 'tutor' : 'tutors'}` : `${results.length} ${results.length === 1 ? 'tutor' : 'tutors'} found`}
+              {search.status === 'error' ? 'Could not load tutors' : firstLoad ? 'Loading tutors…' : search.hasMore ? `Showing ${results.length} ${results.length === 1 ? 'tutor' : 'tutors'}` : `${results.length} ${results.length === 1 ? 'tutor' : 'tutors'} found`}
             </h2>
             <div className="flex items-center gap-2">
               <Button variant="secondary" size="sm" className="lg:hidden" onClick={() => setDrawer(true)}>
@@ -206,16 +168,14 @@ export default function FindTutors() {
           )}
 
           <div className="mt-5" aria-busy={busy}>
-            {needsLocality ? (
-              <LocalityPicker mode={f.mode as 'home' | 'tutor_home'} onPick={(id) => set({ locality_id: id })} />
-            ) : search.status === 'error' ? (
+            {search.status === 'error' ? (
               <EmptyState icon={<SearchX className="size-6" />} title="We couldn’t load tutors" action={<Button onClick={search.refetch}>Try again</Button>}>
                 {search.error ?? 'Something went wrong. Please try again.'}
               </EmptyState>
             ) : firstLoad ? (
-              <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">{Array.from({ length: 4 }, (_, i) => <TutorCardSkeleton key={i} />)}</div>
+              <div className={CARD_GRID}>{Array.from({ length: 3 }, (_, i) => <TutorCardSkeleton key={i} />)}</div>
             ) : results.length ? (
-              <div key={paramsKey} className={`stagger grid gap-5 md:grid-cols-2 2xl:grid-cols-3 ${busy ? 'opacity-60' : ''}`}>
+              <div key={paramsKey} className={`stagger ${CARD_GRID} ${busy ? 'opacity-60' : ''}`}>
                 {results.map((t) => <TutorCard key={t.tutor_id} tutor={t} mode={f.mode} matchScore={student || f.subject_id || f.board_id || f.grade_id ? matchTutor(t, requirement, names).score : undefined} />)}
               </div>
             ) : (
@@ -231,15 +191,15 @@ export default function FindTutors() {
               </EmptyState>
             )}
           </div>
-          {search.hasMore && !needsLocality && search.status !== 'error' && (
+          {search.hasMore && search.status !== 'error' && (
             <div className="mt-6 text-center">
               <Button variant="secondary" loading={search.loadingMore} disabled={busy} onClick={search.loadMore}>Show more tutors</Button>
               {search.moreError && <p role="alert" className="mt-2 text-sm font-semibold text-danger">{search.moreError}</p>}
-              <p className="mt-2 text-xs">Budget, weekday, search text and sort apply to the tutors loaded so far.</p>
+              <p className="mt-2 text-xs">Budget, weekday, time of day, search text and sort apply to the tutors loaded so far.</p>
             </div>
           )}
-          {student && !firstLoad && !needsLocality && results.length > 0 && (
-            <p className="mt-4 text-xs">Match scores use {student.student_name ?? 'your student'}’s profile ({student.board_name}, {student.grade_name}). {apiIsLive ? 'A matching guide, not AI.' : 'Demo score, not AI.'}</p>
+          {student && !firstLoad && results.length > 0 && (
+            <p className="mt-4 text-xs">Match scores use {student.student_name ?? 'your student'}’s profile ({student.board_name}, {student.grade_name}). A matching guide, not AI.</p>
           )}
         </section>
       </div>
@@ -248,7 +208,7 @@ export default function FindTutors() {
         <FilterPanel f={f} set={set} />
         <div className="sticky bottom-0 -mx-5 mt-6 flex gap-2 border-t border-line bg-ivory px-5 pb-2 pt-4">
           <Button variant="secondary" className="flex-1" onClick={clearAll}>Clear</Button>
-          <Button className="flex-1" onClick={() => setDrawer(false)}>{needsLocality ? 'Done' : `Show ${results.length} tutors`}</Button>
+          <Button className="flex-1" onClick={() => setDrawer(false)}>{`Show ${results.length} tutors`}</Button>
         </div>
       </Dialog>
     </div>

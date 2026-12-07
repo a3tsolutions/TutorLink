@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { CheckCircle2, FileCheck2, Info, ShieldAlert, Star, UsersRound } from 'lucide-react'
-import { PAGE_SIZE_MAX, apiIsLive, type AccountStatus, type AdminAccountRow, type AdminPendingVerification, type AdminQueueRow, type AdminReviewRow, type AdminTutorTrialPair, type EnquiryStatus, type Id, type ModerationDecision, type ProfileStatus, type Role } from '../../api'
+import { PAGE_SIZE_MAX, type AccountStatus, type AdminAccountRow, type AdminPendingVerification, type AdminQueueRow, type AdminReviewRow, type AdminTutorTrialPair, type EnquiryStatus, type Id, type ModerationDecision, type ProfileStatus, type Role } from '../../api'
 import { useApi } from '../../data/ApiProvider'
 import { useAction } from '../../data/useAction'
 import { useApiQuery, type QueryResult } from '../../data/useApiQuery'
@@ -50,15 +50,6 @@ export function TutorTrialPairsTable({ rows }: { rows: AdminTutorTrialPair[] }) 
   )
 }
 
-/** Accounts and the enquiry overview exist only on the real API; the demo makes no request for them. */
-function LiveOnly({ title }: { title: string }) {
-  return (
-    <EmptyState icon={<Info className="size-6" />} title={title}>
-      This section works when TutorLink is connected to the API. The demo does not simulate it.
-    </EmptyState>
-  )
-}
-
 /** An approval only applies to the current review cycle when its timestamp is at or after submission. */
 function hasApprovalForCurrentSubmission(t: AdminQueueRow): boolean {
   if (t.latest_decision !== 'approved') return false
@@ -103,12 +94,12 @@ export default function AdminDashboard() {
   const reviews = usePagedQuery((a, offset, limit) => a.admin.reviews({ limit, offset }), [], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.review_id })
   const pairCount = useApiQuery((a) => a.admin.trialPairCount(), [])
   const tutorPairs = usePagedQuery((a, offset, limit) => a.admin.tutorTrialPairs({ limit, offset }), [], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.tutor_id })
-  // Accounts and enquiries load only when their tab is open, and never in demo mode.
+  // Accounts and enquiries load only when their tab is open.
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
   const [accountFilter, setAccountFilter] = useState<AccountStatus | ''>('')
   const [enquiryFilter, setEnquiryFilter] = useState<EnquiryStatus | ''>('')
-  const accounts = usePagedQuery((a, offset, limit) => a.admin.accounts({ role: roleFilter || undefined, account_status: accountFilter || undefined, limit, offset }), [roleFilter, accountFilter], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.user_id, enabled: apiIsLive && tab === 'accounts' })
-  const enquiryList = usePagedQuery((a, offset, limit) => a.admin.enquiries({ status: enquiryFilter || undefined, limit, offset }), [enquiryFilter], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.enquiry_id, enabled: apiIsLive && tab === 'enquiries' })
+  const accounts = usePagedQuery((a, offset, limit) => a.admin.accounts({ role: roleFilter || undefined, account_status: accountFilter || undefined, limit, offset }), [roleFilter, accountFilter], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.user_id, enabled: tab === 'accounts' })
+  const enquiryList = usePagedQuery((a, offset, limit) => a.admin.enquiries({ status: enquiryFilter || undefined, limit, offset }), [enquiryFilter], { pageSize: PAGE_SIZE_MAX, idOf: (r) => r.enquiry_id, enabled: tab === 'enquiries' })
   const reloadAll = () => { queue.refetch(); docs.refetch(); reviews.refetch(); pairCount.refetch(); tutorPairs.refetch() }
 
   /** One moderation change through the API, then a reload. Returns whether it worked. */
@@ -122,11 +113,10 @@ export default function AdminDashboard() {
     setBusy(t.tutor_id)
     // Approval is append-only. If an earlier attempt recorded it but publication was blocked by missing
     // requirements, retry publication directly instead of asking the API to record a duplicate decision.
-    const approvalAlreadyRecorded = apiIsLive && hasApprovalForCurrentSubmission(t)
+    const approvalAlreadyRecorded = hasApprovalForCurrentSubmission(t)
     const ok = approvalAlreadyRecorded || await run(() => api.admin.moderateProfile(t.tutor_id, 'approved'), 'Approval recorded.')
-    // In API mode approving and publishing are two operations and the server decides whether publication is allowed.
-    // The demo approves and publishes in one step (its store words the outcome), so only the API calls publish separately.
-    if (ok && apiIsLive) {
+    // Approving and publishing are two operations and the server decides whether publication is allowed.
+    if (ok) {
       const published = await run(() => api.admin.publishProfile(t.tutor_id), 'Approved and published.')
       if (!published) notify('The approval is recorded, but the profile is not published yet. Resolve the listed requirements and try again.', 'info')
     }
@@ -188,7 +178,7 @@ export default function AdminDashboard() {
 
   return (
     <DashboardShell title="Admin console" tab={tab} onTab={setTab}
-      subtitle={<span className="text-sm">Signed in as {viewer.user?.full_name ?? 'an admin'}{apiIsLive ? '' : ' (sample admin)'}. Profile and review moderation have append-only records; account changes do not yet have a durable audit trail.</span>}
+      subtitle={<span className="text-sm">Signed in as {viewer.user?.full_name ?? 'an admin'}. Profile and review moderation have append-only records; account changes do not yet have a durable audit trail.</span>}
       tabs={[
         { value: 'overview', label: 'Overview' },
         { value: 'profiles', label: 'Profile reviews', count: pendingList ? queue.data?.length : undefined },
@@ -226,7 +216,7 @@ export default function AdminDashboard() {
                     { type: 'qualification', status: t.qualification_status, ref: t.qualification_document_reference },
                   ]
                   const unapproved = documents.some((d) => d.status !== 'approved')
-                  const approvalRecorded = apiIsLive && hasApprovalForCurrentSubmission(t)
+                  const approvalRecorded = hasApprovalForCurrentSubmission(t)
                   return (
                     <li key={t.tutor_id} className="card p-5">
                       <div className="flex flex-wrap items-start gap-4">
@@ -283,7 +273,7 @@ export default function AdminDashboard() {
                         {v.document_reference?.startsWith('verifications/') ? <p className="mt-1 text-xs">Private uploaded document</p> : <p className="wrap-safe text-xs">{v.document_reference ?? 'No document attached'}</p>}
                       </div>
                     </div>
-                    {v.document_reference?.startsWith('verifications/') && apiIsLive && <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {v.document_reference?.startsWith('verifications/') && <div className="mt-3 flex flex-wrap items-center gap-2">
                       {documentLinks[String(v.verification_id)]?.expiresAt > Date.now() ? <a className="text-sm font-semibold text-forest underline" href={documentLinks[String(v.verification_id)].url} target="_blank" rel="noreferrer">Open secure view (expires in 1 minute)</a> : <Button size="sm" variant="secondary" loading={busy === v.verification_id} onClick={() => void prepareDocumentView(v.verification_id)}>Prepare secure view</Button>}
                     </div>}
                     <div className="mt-4 flex gap-2">
@@ -301,7 +291,7 @@ export default function AdminDashboard() {
 
       {tab === 'accounts' && (
         <Panel title="Accounts" sub="Suspend or reactivate an account. You cannot change your own, and the last active admin cannot be suspended."
-          action={apiIsLive ? <div className="flex flex-wrap gap-2">
+          action={<div className="flex flex-wrap gap-2">
             <select aria-label="Filter accounts by role" className="input w-auto py-1.5 text-sm" value={roleFilter} onChange={(ev) => setRoleFilter(ev.target.value as Role | '')}>
               <option value="">All roles</option>
               {(['parent', 'tutor', 'admin'] as const).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
@@ -310,8 +300,8 @@ export default function AdminDashboard() {
               <option value="">All statuses</option>
               {(['active', 'suspended'] as const).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
             </select>
-          </div> : undefined}>
-          {!apiIsLive ? <LiveOnly title="Accounts need the live API" /> : <>
+          </div>}>
+          <>
             <Gate q={accounts} title="We couldn’t load the accounts">
               {(rows) => rows.length ? (
                 <ul className="stagger grid gap-3">
@@ -331,17 +321,17 @@ export default function AdminDashboard() {
               ) : <EmptyState icon={<UsersRound className="size-6" />} title="No accounts found">No accounts match these filters.</EmptyState>}
             </Gate>
             <LoadMore q={accounts} what="accounts" />
-          </>}
+          </>
         </Panel>
       )}
 
       {tab === 'enquiries' && (
         <Panel title="Enquiry overview" sub="Read-only. Message text, student names and contact details are not shown."
-          action={apiIsLive ? <select aria-label="Filter enquiries by status" className="input w-auto py-1.5 text-sm" value={enquiryFilter} onChange={(ev) => setEnquiryFilter(ev.target.value as EnquiryStatus | '')}>
+          action={<select aria-label="Filter enquiries by status" className="input w-auto py-1.5 text-sm" value={enquiryFilter} onChange={(ev) => setEnquiryFilter(ev.target.value as EnquiryStatus | '')}>
             <option value="">All statuses</option>
             {(['Pending', 'Accepted', 'Declined', 'Cancelled', 'Closed'] as const).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select> : undefined}>
-          {!apiIsLive ? <LiveOnly title="The enquiry overview needs the live API" /> : <>
+          </select>}>
+          <>
             <Gate q={enquiryList} title="We couldn’t load the enquiries">
               {(rows) => rows.length ? (
                 <ul className="stagger grid gap-3">
@@ -359,7 +349,7 @@ export default function AdminDashboard() {
               ) : <EmptyState icon={<Info className="size-6" />} title="No enquiries found">{enquiryFilter ? 'No enquiries have this status.' : 'Enquiries appear here once parents send them.'}</EmptyState>}
             </Gate>
             <LoadMore q={enquiryList} what="enquiries" />
-          </>}
+          </>
         </Panel>
       )}
 

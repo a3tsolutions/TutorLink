@@ -1,5 +1,5 @@
 import { House, Laptop, School } from 'lucide-react'
-import type { TeachingMode } from '../../db/schema'
+import type { TeachingMode } from '../../api'
 
 const ICON = { home: House, tutor_home: School, online: Laptop }
 

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import AdminDisputesPanel from './AdminDisputesPanel'
 
-vi.mock('../../api', () => ({ apiIsLive: true, PAGE_SIZE_MAX: 100 }))
+vi.mock('../../api', () => ({ PAGE_SIZE_MAX: 100 }))
 vi.mock('../../data/ApiProvider', () => ({ useApi: () => ({ admin: { createDisputeFromReport: vi.fn() } }) }))
 vi.mock('../../data/useAction', () => ({ useAction: () => vi.fn() }))
 vi.mock('../../data/usePagedQuery', () => ({ usePagedQuery: () => ({ status: 'success', data: [], refetch: vi.fn(), hasMore: false }) }))

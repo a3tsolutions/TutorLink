@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
 import type { CreateDisputeInput, DisputeCase, DisputeCaseStatus, DisputeOutcome, DisputeReason, Id } from '../../api'
-import { apiIsLive, PAGE_SIZE_MAX } from '../../api'
+import { PAGE_SIZE_MAX } from '../../api'
 import { useApi } from '../../data/ApiProvider'
 import { useAction } from '../../data/useAction'
 import { usePagedQuery } from '../../data/usePagedQuery'
@@ -65,7 +65,6 @@ export default function AdminDisputesPanel(){
   const [evidenceReference,setEvidenceReference]=useState(''); const [evidenceLabel,setEvidenceLabel]=useState('')
   const cases=usePagedQuery((a,offset,limit)=>a.admin.disputeCases({status:status||null,offset,limit}),[status],{pageSize:PAGE_SIZE_MAX,idOf:r=>r.dispute_id})
   const refresh=()=>{cases.refetch()}
-  if(!apiIsLive)return <p className="text-sm">Dispute management is available when connected to the TutorLink API.</p>
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm">Private case records, responses, evidence references and append-only decisions.</p><label className="text-sm font-semibold">Filter by status <select className="input ml-2 w-auto py-1.5" value={status} onChange={e=>setStatus(e.target.value as DisputeCaseStatus|'')}><option value="">All cases</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></label></div>
     <details className="card p-4"><summary className="cursor-pointer font-semibold">Create a dispute from a report</summary><form className="mt-3 grid gap-2" onSubmit={async e=>{e.preventDefault();if(!enquiryId||!reporterId||!incidentAt||!description.trim())return;const evidence=evidenceReference.trim()&&evidenceLabel.trim()?[{reference:evidenceReference.trim(),label:evidenceLabel.trim()}]:[];const input:CreateDisputeInput={interaction_id:interactionId?interactionId as Id:null,reason,description:description.trim(),incident_at:new Date(incidentAt).toISOString(),is_urgent_safety:urgent,evidence};setCreateBusy(true);const result=await act(()=>api.admin.createDisputeFromReport(enquiryId as Id,reporterId as Id,input),'Dispute case created.');setCreateBusy(false);if(result.ok){setDescription('');setIncidentAt('');setEvidenceReference('');setEvidenceLabel('');refresh()}}}>

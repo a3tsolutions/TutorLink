@@ -1,17 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { NavLink, useSearchParams } from 'react-router-dom'
-import { ChevronRight, GraduationCap, ShieldCheck, Users } from 'lucide-react'
-import { apiIsLive } from '../../api'
-import { DemoNote, Tabs } from '../ui/misc'
+import { useSearchParams } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
+import { Tabs } from '../ui/misc'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/Field'
-
-const ROLES = [
-  { to: '/dashboard/parent', label: 'Parent', icon: Users },
-  { to: '/dashboard/tutor', label: 'Tutor', icon: GraduationCap },
-  { to: '/admin', label: 'Admin', icon: ShieldCheck },
-]
 
 /** Keeps the active tab in the URL (?tab=) so refresh and links work. Pass `valid` so an unknown ?tab= value falls back instead of showing a blank page. */
 export function useTab<T extends string>(fallback: T, valid?: readonly T[]) {
@@ -27,19 +20,6 @@ export function DashboardShell<T extends string>({ title, subtitle, aside, tabs,
 }) {
   return (
     <div className="container-page py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        {!apiIsLive && <>
-          <nav aria-label="Demo dashboards" className="flex gap-1 rounded-xl border border-line bg-white p-1">
-            {ROLES.map((r) => (
-              <NavLink key={r.to} to={r.to} className={({ isActive }) => `press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${isActive ? 'bg-forest text-ivory' : 'text-forest hover:bg-sage/50'}`}>
-                <r.icon className="size-4" aria-hidden />{r.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="w-full min-w-0 sm:w-auto sm:max-w-md"><DemoNote>Sample dashboard. Use the Demo menu to switch which parent or tutor you act as.</DemoNote></div>
-        </>}
-      </div>
-
       <header className="mt-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="display wrap-safe text-4xl sm:text-5xl">{title}</h1>

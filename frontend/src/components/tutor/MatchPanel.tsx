@@ -1,11 +1,10 @@
 import { useId } from 'react'
 import { Check, Minus, X } from 'lucide-react'
-import { apiIsLive } from '../../api'
 import type { TutorModel } from '../../data/tutorModel'
 import { useReferenceData } from '../../data/useReferenceData'
 import { matchTutor, type Requirement } from '../../data/matchModel'
 
-/** Explains a demo match score criterion by criterion. */
+/** Explains a match score criterion by criterion. */
 export function MatchPanel({ tutor, requirement, title }: { tutor: TutorModel; requirement: Requirement; title: string }) {
   const titleId = useId()
   const { lookups: L } = useReferenceData(); if (!L) return null
@@ -25,7 +24,7 @@ export function MatchPanel({ tutor, requirement, title }: { tutor: TutorModel; r
           </span>
         )}
       </div>
-      <p className="mt-1 text-xs">{apiIsLive ? 'Match score: a weighted checklist of what you chose. It is not AI and not a quality rating.' : 'Demo match score: a weighted checklist of what you chose. It is not AI and not a quality rating.'}</p>
+      <p className="mt-1 text-xs">Match score: a weighted checklist of what you chose. It is not AI and not a quality rating.</p>
       <ul className="mt-4 space-y-2.5">
         {criteria.map((c) => (
           <li key={c.label} className="flex min-w-0 items-start gap-2.5 text-sm">

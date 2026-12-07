@@ -33,6 +33,7 @@ _FK_FIELDS = {
 
 _CHECK_FIELDS = {
     "chk_tutor_has_teaching_mode": ("offers_online_tuition", "Choose at least one way of teaching."),
+    "chk_tutor_gender_required": ("gender", "Choose your gender before submitting your profile."),
 }
 _AREA_FIELDS = ("tutor_home_area", "student_home_areas")
 
@@ -55,13 +56,18 @@ def _reference_error(exc: ForeignKeyViolation) -> AppError:
 
 
 async def dashboard(conn: AsyncConnection, user: AuthenticatedUser) -> dict[str, Any]:
-    tutor_id_of(user)
-    return await tutor_profiles.get_tutor_dashboard(conn, user.user_id)
+    tutor_id = tutor_id_of(user)
+    result = await tutor_profiles.get_tutor_dashboard(conn, user.user_id)
+    # Gender is checked by the database at submission; the list shown to the tutor must say so too.
+    if await tutor_profiles.get_gender(conn, tutor_id) is None:
+        result = {**result, "missing_for_publication": [*result.get("missing_for_publication", []), "gender"]}
+    return result
 
 
 async def profile_for_edit(conn: AsyncConnection, user: AuthenticatedUser) -> dict[str, Any]:
-    tutor_id_of(user)
-    return await tutor_profiles.get_tutor_profile_for_edit(conn, user.user_id)
+    tutor_id = tutor_id_of(user)
+    result = await tutor_profiles.get_tutor_profile_for_edit(conn, user.user_id)
+    return {**result, "gender": await tutor_profiles.get_gender(conn, tutor_id)}
 
 
 async def update_profile(conn: AsyncConnection, user: AuthenticatedUser, payload: TutorProfilePatch) -> str:
@@ -132,11 +138,17 @@ async def _save_areas(conn: AsyncConnection, tutor_id: int, payload: TutorProfil
 
 async def submit_for_review(conn: AsyncConnection, user: AuthenticatedUser) -> str:
     tutor_id = tutor_id_of(user)
-    async with conn.transaction():
-        status = await tutor_profiles.submit_for_review(conn, tutor_id)
-        if status is not None:
-            return status
-        current = await tutor_profiles.get_profile_status(conn, tutor_id)
+    try:
+        async with conn.transaction():
+            status = await tutor_profiles.submit_for_review(conn, tutor_id)
+            if status is not None:
+                return status
+            current = await tutor_profiles.get_profile_status(conn, tutor_id)
+    except CheckViolation as exc:  # the database refuses a submission without a gender
+        constraint = getattr(getattr(exc, "diag", None), "constraint_name", None)
+        if constraint in _CHECK_FIELDS:
+            raise _validation(*_CHECK_FIELDS[constraint]) from exc
+        raise
     if current == "pending_review":
         raise AppError(409, "conflict", "Your profile is already waiting for review.")
     if current == "published":

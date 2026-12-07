@@ -8,12 +8,14 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
-# search_tutors() returns every match and has no paging of its own. The ORDER BY repeats the function's own
-# ordering so LIMIT/OFFSET pages are stable (no skipped or repeated rows between pages).
+# search_tutors_by_area() (migration 012) returns every match and has no paging of its own. The ORDER BY repeats the function's own
+# ordering so LIMIT/OFFSET pages are stable (no skipped or repeated rows between pages). The place is optional: a Locality,
+# a Region (service area), or neither.
 _SEARCH_SQL = """
 SELECT *
-  FROM search_tutors(
+  FROM search_tutors_by_area(
          %(mode)s::text,
+         %(service_area)s::text,
          %(locality_id)s::bigint,
          %(subject_id)s::bigint,
          %(board_id)s::bigint,
@@ -29,6 +31,7 @@ async def search_tutors(
     conn: AsyncConnection,
     *,
     mode: str,
+    service_area: str | None = None,
     locality_id: int | None,
     subject_id: int | None,
     board_id: int | None,
@@ -43,6 +46,7 @@ async def search_tutors(
             _SEARCH_SQL,
             {
                 "mode": mode,
+                "service_area": service_area,
                 "locality_id": locality_id,
                 "subject_id": subject_id,
                 "board_id": board_id,
@@ -56,12 +60,36 @@ async def search_tutors(
         return await cur.fetchall()
 
 
-async def get_public_tutor_locations(conn: AsyncConnection, tutor_ids: list[int]) -> list[dict[str, Any]]:
-    """Service Area, Locality and Specific Area of published tutors (migration 011), for the modes they offer now."""
+async def get_public_tutor_genders(conn: AsyncConnection, tutor_ids: list[int]) -> list[dict[str, Any]]:
+    """Public gender of published tutors (migration 012)."""
     if not tutor_ids:
         return []
     async with conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute("SELECT * FROM get_public_tutor_locations(%s::bigint[])", (tutor_ids,))
+        await cur.execute("SELECT tutor_id, gender FROM get_public_tutor_genders(%s::bigint[])", (tutor_ids,))
+        return await cur.fetchall()
+
+
+async def get_public_tutor_availability(conn: AsyncConnection, tutor_ids: list[int]) -> list[dict[str, Any]]:
+    """Active weekly slots of published tutors (migration 014). Times come back as "HH:MM:SS" text."""
+    if not tutor_ids:
+        return []
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            "SELECT tutor_id, day_of_week, start_time, end_time FROM get_public_tutor_availability(%s::bigint[])",
+            (tutor_ids,),
+        )
+        return await cur.fetchall()
+
+
+async def get_public_tutor_locations(conn: AsyncConnection, tutor_ids: list[int]) -> list[dict[str, Any]]:
+    """Public location areas (Service Area, Locality, Specific Area) of published tutors, per teaching mode (migration 011)."""
+    if not tutor_ids:
+        return []
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            "SELECT tutor_id, mode, service_area, locality_id, locality_name, specific_area FROM get_public_tutor_locations(%s::bigint[])",
+            (tutor_ids,),
+        )
         return await cur.fetchall()
 
 

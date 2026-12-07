@@ -1,5 +1,5 @@
-import type { FeeUnit } from '../db/schema'
-import { FEE_UNIT_LABEL } from '../db/queries'
+import type { FeeUnit } from '../api'
+import { FEE_UNIT_LABEL } from '../data/teaching'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 export const formatINR = (n: number) => inr.format(n)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MapPin } from 'lucide-react'
-import { PAGE_SIZE_MAX, apiIsLive, userMessage, type Id } from '../api'
+import { PAGE_SIZE_MAX, userMessage, type Id } from '../api'
 import { useApi } from '../data/ApiProvider'
 import { DEFAULT_FILTERS } from '../data/discovery'
 import { lowestFee, monthlyEstimate } from '../data/tutorModel'
@@ -57,7 +57,7 @@ export default function Localities() {
   return (
     <div className="container-page py-10">
       <h1 className="display text-4xl sm:text-5xl">Tutors by neighbourhood</h1>
-      <p className="mt-2 max-w-2xl">Home tutors who travel to each part of {BRAND.serviceArea}.{!apiIsLive && ' Counts come from sample profiles, not live market data.'}</p>
+      <p className="mt-2 max-w-2xl">Home tutors who travel to each part of {BRAND.serviceArea}.</p>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)]">
         <nav aria-label="Neighbourhoods" className="min-w-0">
